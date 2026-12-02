@@ -40,7 +40,7 @@ namespace Gekko {
 
     struct MsgHeader {
         PacketType type;
-        u16 magic;
+        u32 magic;
     };
 
     struct InputMsg {
@@ -58,7 +58,7 @@ namespace Gekko {
     };
 
     struct SyncMsg {
-        u16 rng_data;
+        u32 rng_data;
     };
 
     struct SessionHealthMsg {

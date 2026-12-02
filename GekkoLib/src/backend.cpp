@@ -4,6 +4,7 @@
 
 #include <climits>
 #include <cstring>
+#include <random>
 
 #include "zpp/zpp_bits.h"
 
@@ -16,9 +17,10 @@ Gekko::MessageSystem::MessageSystem()
     _last_sent_network_check = 0;
     _disconnect_timeout = NetStats::DISCONNECT_TIMEOUT;
 
-	// gen magic for session
-	std::srand((unsigned int)std::time(nullptr));
-	_session_magic = std::rand();
+    std::random_device device;
+    do {
+        _session_magic = (u32)device();
+    } while (_session_magic == 0);
 
     session_events = SessionEventSystem();
 }
@@ -193,7 +195,7 @@ void Gekko::MessageSystem::SendSyncRequest(NetAddress* addr)
     message->pkt.body = body;
 }
 
-void Gekko::MessageSystem::SendSyncResponse(NetAddress* addr, u16 magic)
+void Gekko::MessageSystem::SendSyncResponse(NetAddress* addr, u32 magic)
 {
     if (!addr || magic == 0) {
         return;
@@ -212,7 +214,7 @@ void Gekko::MessageSystem::SendSyncResponse(NetAddress* addr, u16 magic)
     message->pkt.body = body;
 }
 
-void Gekko::MessageSystem::SendDisconnect(NetAddress* addr, u16 magic)
+void Gekko::MessageSystem::SendDisconnect(NetAddress* addr, u32 magic)
 {
     if (!addr || magic == 0) {
         return;
