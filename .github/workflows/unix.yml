@@ -13,20 +13,21 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        build_type: [static, shared]
-        asio: [with_asio, no_asio]
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure
-        run: |
-          cmake -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=${{ matrix.build_type == 'shared' && 'ON' || 'OFF' }} \
-            -DNO_ASIO_BUILD=${{ matrix.asio == 'no_asio' && 'ON' || 'OFF' }}
-
       - name: Build
-        run: cmake --build build
+        run: |
+          for build_type in static shared; do
+            for asio in with_asio no_asio; do
+              dir="build/$build_type-$asio"
+              cmake -B "$dir" -G "Ninja" -DCMAKE_BUILD_TYPE=Release \
+                -DBUILD_SHARED_LIBS=$([[ "$build_type" == "shared" ]] && echo ON || echo OFF) \
+                -DNO_ASIO_BUILD=$([[ "$asio" == "no_asio" ]] && echo ON || echo OFF)
+              cmake --build "$dir"
+            done
+          done
 
       - name: Package
         run: |
@@ -41,5 +42,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.os }}-${{ matrix.build_type }}-${{ matrix.asio }}
+          name: ${{ matrix.os }}
           path: package/
