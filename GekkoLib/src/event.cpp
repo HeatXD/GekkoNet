@@ -1,8 +1,9 @@
 #include "event.h"
 
-#include <cassert>
 #include <cstdlib>
 #include <cstring>
+
+#include "log.h"
 
 void Gekko::GameEventBuffer::Init(u32 input_size)
 {
@@ -55,7 +56,7 @@ GekkoGameEvent* Gekko::GameEventBuffer::GetEvent(bool advance)
         }
     }
 
-    assert(idx != 0);
+    GEKKO_ASSERT(idx != 0);
 
     return buff[idx - 1].get();
 }
@@ -73,7 +74,7 @@ GekkoSessionEvent* Gekko::SessionEventBuffer::GetEvent()
         _buffer.push_back(std::make_unique<GekkoSessionEvent>());
     }
 
-    assert(_index != 0);
+    GEKKO_ASSERT(_index != 0);
 
     return _buffer[_index - 1].get();
 }

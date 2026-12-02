@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 static const size_t MAX_MESSAGE_SIZE = 512;
@@ -71,6 +72,30 @@ void Gekko::Log(GekkoLogLevel level, const char* format, ...)
     _window_start = now;
 
     _callback(level, message);
+}
+
+void Gekko::Fatal(const char* condition, const char* file, int line)
+{
+    const char* name = file;
+    for (const char* c = file; *c; c++) {
+        if (*c == '/' || *c == '\\') {
+            name = c + 1;
+        }
+    }
+
+    char message[MAX_MESSAGE_SIZE];
+    std::snprintf(message, sizeof(message), "assertion failed: %s (%s:%d)", condition, name, line);
+
+    ReportRepeats();
+
+    if (_callback) {
+        _callback(GekkoLogError, message);
+    }
+    else {
+        DefaultLogger(GekkoLogError, message);
+    }
+
+    std::abort();
 }
 
 void Gekko::SetLogCallback(GekkoLogCallback callback)

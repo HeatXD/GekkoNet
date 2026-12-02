@@ -1,7 +1,6 @@
 #include "session/game_session.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cstring>
 
 #include "log.h"
@@ -466,7 +465,7 @@ void Gekko::GameSession::HandleSavingConfirmedFrame()
     const Frame confirmed_frame = GetConfirmedFrame();
     const Frame current = _sync.GetCurrentFrame();
 
-    assert(_last_saved_frame < confirmed_frame);
+    GEKKO_ASSERT(_last_saved_frame < confirmed_frame);
 
     const Frame sync_frame = _last_saved_frame;
     const Frame frame_to_save = std::min(current - 1, confirmed_frame);
@@ -486,7 +485,7 @@ void Gekko::GameSession::HandleSavingConfirmedFrame()
     }
 
     // make sure that we are back where we started.
-    assert(_sync.GetCurrentFrame() == current);
+    GEKKO_ASSERT(_sync.GetCurrentFrame() == current);
 }
 
 void Gekko::GameSession::SendSessionHealthCheck()
@@ -525,7 +524,7 @@ void Gekko::GameSession::SendSessionHealthCheck()
 
         auto sav = _storage.GetState(confirmed);
 
-        assert(sav->frame == confirmed);
+        GEKKO_ASSERT(sav->frame == confirmed);
 
         checksum = sav->checksum;
     }
@@ -783,7 +782,7 @@ void Gekko::GameSession::CaptureSpectatorState()
         _sync.IncrementFrame();
     }
 
-    assert(_sync.GetCurrentFrame() == current);
+    GEKKO_ASSERT(_sync.GetCurrentFrame() == current);
 }
 
 void Gekko::GameSession::HandleRollback()
@@ -832,7 +831,7 @@ void Gekko::GameSession::HandleRollback()
     _sync.ClearIncorrectFramesUpTo(current);
 
     // make sure that we are back where we started.
-    assert(_sync.GetCurrentFrame() == current);
+    GEKKO_ASSERT(_sync.GetCurrentFrame() == current);
 }
 
 void Gekko::GameSession::Poll()
@@ -900,7 +899,11 @@ void Gekko::GameSession::HandleReceivedInputs()
             const Frame last_recv = _sync.GetLastReceivedFrom(handle) + 1;
             const Frame last_added = _msg.GetLastAddedInputFrom(handle);
 
-            assert(last_added - last_recv <= 128); // more then 128 frames behind sounds incorrect.
+            if (last_added - last_recv > 128) {
+                Log(GekkoLogWarning, "player %d sent more inputs than the session can hold, disconnecting it", handle);
+                _msg.DisconnectActor(handle);
+                continue;
+            }
 
             auto& input_q = _msg.GetNetPlayerQueue(handle);
             const Frame min_frame = last_added - (i32)input_q.size() + 1;

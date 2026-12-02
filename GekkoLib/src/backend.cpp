@@ -2,7 +2,6 @@
 
 #include "log.h"
 
-#include <cassert>
 #include <climits>
 #include <cstring>
 
@@ -903,7 +902,7 @@ void Gekko::MessageSystem::ParsePacket(NetAddress& addr, NetPacket& pkt, u32 pac
             OnDisconnectClaim(addr, pkt);
             return;
         default:
-            assert(false && "cannot process an unknown event!");
+            Log(GekkoLogWarning, "dropped packet with unknown type %u", (u32)pkt.header.type);
             return;
         }
     }
