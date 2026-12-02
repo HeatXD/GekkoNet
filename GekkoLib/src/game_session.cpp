@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cstring>
 
+#include "log.h"
+
 Gekko::GameSession::GameSession()
 {
     _host = nullptr;
@@ -32,6 +34,10 @@ void Gekko::GameSession::Init(GekkoConfig* config)
 
     // get given configs
     std::memcpy(&_config, config, sizeof(GekkoConfig));
+
+    if (_config.max_input_prediction_window > InputBuffer::DEFAULT_BUFF_SIZE / 2) {
+        Log(GekkoLogWarning, "max_input_prediction_window lowered from %u to %u", (u32)_config.max_input_prediction_window, (u32)(InputBuffer::DEFAULT_BUFF_SIZE / 2));
+    }
 
     _config.max_input_prediction_window = std::min(_config.max_input_prediction_window, (u8)(InputBuffer::DEFAULT_BUFF_SIZE / 2));
     _input_prediction_window = _config.max_input_prediction_window;
@@ -102,6 +108,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
 
     if (type == GekkoSpectator) {
         if (_started && _config.state_size == 0) {
+            Log(GekkoLogWarning, "cannot add a spectator to a started session without a state size");
             return ERR;
         }
 
@@ -110,6 +117,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
         _msg.ReclaimDisconnectedSpectators();
 
         if (_msg.spectators.size() >= _config.max_spectators) {
+            Log(GekkoLogWarning, "cannot add a spectator, all %u slots are in use", (u32)_config.max_spectators);
             return ERR;
         }
 
@@ -138,6 +146,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
     }
     else {
         if (_started || _msg.locals.size() + _msg.remotes.size() >= _config.num_players) {
+            Log(GekkoLogWarning, _started ? "cannot add a player to a started session" : "cannot add a player, all slots are in use");
             return ERR;
         }
 
@@ -149,6 +158,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
         else {
             // require an address when specifing a remote player
             if (addr == nullptr) {
+                Log(GekkoLogWarning, "cannot add a remote player without an address");
                 return ERR;
             }
 
@@ -577,6 +587,7 @@ void Gekko::GameSession::SessionIntegrityCheck()
         for (auto& player : _msg.remotes) {
             if (player->session_health.count(iter->first)) {
                 if (player->session_health[iter->first] != iter->second) {
+                    Log(GekkoLogInfo, "desync detected with player %d at frame %d", player->handle, iter->first);
                     _msg.session_events.AddDesyncDetectedEvent(
                         iter->first,
                         player->handle,
@@ -869,6 +880,7 @@ bool Gekko::GameSession::AllActorsValid()
 
         // if none returned that the session is ready!
         _msg.session_events.AddSessionStartedEvent();
+        Log(GekkoLogInfo, "session started");
 
         _started = true;
 

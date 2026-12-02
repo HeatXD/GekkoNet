@@ -1,6 +1,7 @@
 #include "session/replay_session.h"
 
-#include <cstdio>
+#include "log.h"
+
 #include <cstring>
 
 Gekko::ReplaySession::ReplaySession()
@@ -85,7 +86,7 @@ bool Gekko::ReplaySession::LoadReplay(const u8* replay_data, u32 length)
         _checksum_state.state_len = _config.state_size;
     }
     catch (...) {
-        printf("replay does not fit in memory\n");
+        Log(GekkoLogError, "replay does not fit in memory");
         _replay.Reset();
         return false;
     }

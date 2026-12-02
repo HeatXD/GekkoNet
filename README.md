@@ -42,6 +42,9 @@ I am personally not a big fan of the callback based approach of GGPO hence why I
 - Desync Detection
 - Automated builds
 - Network Statistics
+- Logging
+	- Route the messages GekkoNet logs to your own callback, or silence them.
+	- The built in logger writes to stderr and optionally to a file.
 
 ### Maybe Later
 - Game engine plugins

@@ -25,6 +25,7 @@
     <ClInclude Include="include\private\event.h" />
     <ClInclude Include="include\private\gekko_types.h" />
     <ClInclude Include="include\private\input.h" />
+    <ClInclude Include="include\private\log.h" />
     <ClInclude Include="include\private\net.h" />
     <ClInclude Include="include\private\replay.h" />
     <ClInclude Include="include\private\session\session.h" />
@@ -41,6 +42,7 @@
     <ClCompile Include="src\game_session.cpp" />
     <ClCompile Include="src\gekkonet.cpp" />
     <ClCompile Include="src\input.cpp" />
+    <ClCompile Include="src\log.cpp" />
     <ClCompile Include="src\net.cpp" />
     <ClCompile Include="src\player.cpp" />
     <ClCompile Include="src\replay.cpp" />

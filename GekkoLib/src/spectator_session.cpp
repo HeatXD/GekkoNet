@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "log.h"
+
 Gekko::SpectatorSession::SpectatorSession()
 {
 	_host = nullptr;
@@ -53,14 +55,17 @@ i32 Gekko::SpectatorSession::AddActor(GekkoPlayerType type, GekkoNetAddress* add
 
     // only accept a single remote player (the host)
     if (type != GekkoRemotePlayer) {
+        Log(GekkoLogWarning, "a spectator session only accepts a remote player");
         return ERR;
     }
 
     if (addr == nullptr) {
+        Log(GekkoLogWarning, "cannot add a remote player without an address");
         return ERR;
     }
 
     if (!_msg.remotes.empty()) {
+        Log(GekkoLogWarning, "a spectator session only accepts a single remote player");
         return ERR;
     }
 
@@ -298,6 +303,7 @@ bool Gekko::SpectatorSession::AllActorsValid()
 
 		// if none returned that the session is ready!
         _msg.session_events.AddSessionStartedEvent();
+        Log(GekkoLogInfo, "session started");
         if (_config.spectator_delay > 0) {
             _msg.session_events.AddSpectatorPausedEvent();
         }

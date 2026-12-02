@@ -221,7 +221,7 @@ namespace Gekko {
 
 		void HandleTooFarBehindActors(bool spectator = false);
 
-		void MarkActorDisconnected(Player* actor);
+		void MarkActorDisconnected(Player* actor, const char* reason);
 
 		void SendPendingClaims();
 

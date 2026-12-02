@@ -2,19 +2,10 @@
 
 #include "gekko_types.h"
 
-#include <iostream>
 #include <vector>
 
 namespace Gekko {
     struct Compression {
-
-        static void PrintArray(const uint8_t* data, u32 length) {
-            for (u32 i = 0; i < length; i++) {
-                std::cout << +data[i] << ' ';
-            }
-            std::cout << std::endl;
-            std::cout << "_______________\n";
-        }
 
         static std::vector<uint8_t> RLEEncode(const uint8_t* data, u32 length) {
             std::vector<uint8_t> result;

@@ -1,10 +1,10 @@
 #include "replay.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 
 #include "compression.h"
+#include "log.h"
 #include "zpp/zpp_bits.h"
 
 bool Gekko::ReplaySystem::StartRecording(GekkoConfig config, Frame frame, bool save_state, bool disable_compression)
@@ -16,6 +16,7 @@ bool Gekko::ReplaySystem::StartRecording(GekkoConfig config, Frame frame, bool s
     _no_compression = disable_compression;
 
     if (InputSize() == 0) {
+        Log(GekkoLogWarning, "cannot record a session without players or an input size");
         Reset();
         return false;
     }
@@ -109,7 +110,7 @@ const u8* Gekko::ReplaySystem::Serialize(u32& length)
     _replay.checksums.insert(_replay.checksums.end(), later.begin(), later.end());
 
     if (bad) {
-        printf("failed to serialize replay data\n");
+        Log(GekkoLogError, "failed to serialize replay data");
         return nullptr;
     }
 
@@ -179,7 +180,10 @@ void Gekko::ReplaySystem::RecordState(const u8* state, u32 length, Frame frame)
 
 bool Gekko::ReplaySystem::SetChecksumInterval(u32 interval)
 {
-    if (_mode != Recording) return false;
+    if (_mode != Recording) {
+        Log(GekkoLogWarning, "cannot record checksums, the session is not recording");
+        return false;
+    }
 
     _replay.checksum_interval = interval;
 
@@ -188,7 +192,10 @@ bool Gekko::ReplaySystem::SetChecksumInterval(u32 interval)
 
 bool Gekko::ReplaySystem::SetUserData(const u8* data, u32 length)
 {
-    if (_mode != Recording || (!data && length > 0)) return false;
+    if (_mode != Recording || (!data && length > 0)) {
+        Log(GekkoLogWarning, "cannot set replay user data, the session is not recording or the data is missing");
+        return false;
+    }
 
     if (length == 0) {
         _replay.user_data.clear();
@@ -296,40 +303,40 @@ bool Gekko::ReplaySystem::LoadReplay(const u8* replay_data, u32 length)
     }
 
     if (bad) {
-        printf("failed to deserialize replay data\n");
+        Log(GekkoLogError, "failed to deserialize replay data");
         Reset();
         return false;
     }
 
     if (_replay.header != ReplayBlob::MAGIC) {
-        printf("invalid replay header\n");
+        Log(GekkoLogError, "invalid replay header");
         Reset();
         return false;
     }
 
     if (_replay.version != ReplayBlob::FORMAT_VERSION &&
         _replay.version != ReplayBlob::FORMAT_VERSION_1) {
-        printf("unsupported replay version %u\n", _replay.version);
+        Log(GekkoLogError, "unsupported replay version %u", _replay.version);
         Reset();
         return false;
     }
 
     if (InputSize() == 0) {
-        printf("invalid replay config\n");
+        Log(GekkoLogError, "invalid replay config");
         Reset();
         return false;
     }
 
     if (!_replay.initial_state.empty() &&
         _replay.initial_state.size() != _replay.config.state_size) {
-        printf("invalid replay state size\n");
+        Log(GekkoLogError, "invalid replay state size");
         Reset();
         return false;
     }
 
     if (_replay.compressed) {
         if (_replay.inputs.size() % 2 != 0) {
-            printf("invalid replay input data\n");
+            Log(GekkoLogError, "invalid replay input data");
             Reset();
             return false;
         }
@@ -340,7 +347,7 @@ bool Gekko::ReplaySystem::LoadReplay(const u8* replay_data, u32 length)
     }
 
     if (!ValidChecksums()) {
-        printf("invalid replay checksums\n");
+        Log(GekkoLogError, "invalid replay checksums");
         Reset();
         return false;
     }

@@ -5,6 +5,8 @@
 #include "session/spectator_session.h"
 #include "session/stress_session.h"
 
+#include "log.h"
+
 GEKKONET_API bool gekko_create(GekkoSession** session, GekkoSessionType session_type)
 {
     if (*session) {
@@ -185,6 +187,21 @@ const unsigned char* gekko_replay_user_data(GekkoSession* session, unsigned int*
     return data;
 }
 
+void gekko_set_log_callback(GekkoLogCallback callback)
+{
+    Gekko::SetLogCallback(callback);
+}
+
+void gekko_default_logger(GekkoLogLevel level, const char* message)
+{
+    Gekko::DefaultLogger(level, message);
+}
+
+bool gekko_default_logger_set_file(const char* path)
+{
+    return Gekko::SetDefaultLoggerFile(path);
+}
+
 #ifndef GEKKONET_NO_ASIO
 
 #ifdef _WIN32
@@ -197,7 +214,6 @@ const unsigned char* gekko_replay_user_data(GekkoSession* session, unsigned int*
 
 #include "asio/asio.hpp"
 #include <cstring>
-#include <iostream>
 
 static char _buffer[65536];
 static asio::error_code _ec;
@@ -237,7 +253,7 @@ static void asio_send(GekkoNetAddress* addr, const char* data, int length) {
     _socket->send_to(asio::buffer(data, length), endpoint, 0, _ec);
 
     if (_ec) {
-        std::cerr << "send failed: " << _ec.message() << std::endl;
+        Gekko::Log(GekkoLogWarning, "send failed: %s", _ec.message().c_str());
     }
 }
 
@@ -293,7 +309,7 @@ GekkoNetAdapter* gekko_default_adapter(unsigned short port) {
             _socket->close();
         }
         catch (const std::exception& e) {
-            std::cerr << e.what() << '\n';
+            Gekko::Log(GekkoLogWarning, "%s", e.what());
         }
 
         delete _socket;
@@ -311,6 +327,7 @@ GekkoNetAdapter* gekko_default_adapter(unsigned short port) {
         _socket->non_blocking(true, ec);
     }
     if (ec) {
+        Gekko::Log(GekkoLogError, "failed to open the default adapter on port %u: %s", (u32)port, ec.message().c_str());
         delete _socket;
         _socket = nullptr;
         return nullptr;
