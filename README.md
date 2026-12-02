@@ -39,9 +39,12 @@ I am personally not a big fan of the callback based approach of GGPO hence why I
 	- Save the gamestate less often which might help games where saving the game is expensive. This is at the cost of more iterations advancing the gamestate during rollback.
 - Abstracted socket manager.
 - Event System for notifications for eg. specific players being done with syncing.
-- Desync Detection (Only when limited saving is disabled for now)
+- Desync Detection
 - Automated builds
 - Network Statistics
+- Logging
+	- Route the messages GekkoNet logs to your own callback, or silence them.
+	- The built in logger writes to stderr and optionally to a file.
 
 ### Maybe Later
 - Game engine plugins

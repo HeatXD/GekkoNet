@@ -73,7 +73,7 @@ namespace Gekko {
 
 		u8 sync_num;
 
-		u16 session_magic;
+		u32 session_magic;
 
 		NetStats stats;
 
@@ -203,9 +203,9 @@ namespace Gekko {
 	private:
 		void SendSyncRequest(NetAddress* addr);
 
-		void SendSyncResponse(NetAddress* addr, u16 magic);
+		void SendSyncResponse(NetAddress* addr, u32 magic);
 
-		void SendDisconnect(NetAddress* addr, u16 magic);
+		void SendDisconnect(NetAddress* addr, u32 magic);
 
 		void SendPendingDisconnects();
 
@@ -221,7 +221,7 @@ namespace Gekko {
 
 		void HandleTooFarBehindActors(bool spectator = false);
 
-		void MarkActorDisconnected(Player* actor);
+		void MarkActorDisconnected(Player* actor, const char* reason);
 
 		void SendPendingClaims();
 
@@ -269,7 +269,7 @@ namespace Gekko {
 
         bool _accept_spectator_state;
 
-		u16 _session_magic;
+		u32 _session_magic;
 
 		u64 _disconnect_timeout;
 
@@ -294,7 +294,7 @@ namespace Gekko {
 
         struct PendingDisconnect {
             NetAddress address;
-            u16 session_magic = 0;
+            u32 session_magic = 0;
             u8 messages_left = 0;
             u64 last_message_time = 0;
         };

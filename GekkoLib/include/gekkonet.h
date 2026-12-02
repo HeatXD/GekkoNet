@@ -194,6 +194,14 @@ typedef struct GekkoRollbackStats {
     unsigned int total_stalls;
 } GekkoRollbackStats;
 
+typedef enum GekkoLogLevel {
+    GekkoLogError,
+    GekkoLogWarning,
+    GekkoLogInfo
+} GekkoLogLevel;
+
+typedef void (*GekkoLogCallback)(GekkoLogLevel level, const char* message);
+
 // Public Facing API
 
 // creates a session of the given type. the handle has to be empty.
@@ -297,6 +305,15 @@ GEKKONET_API bool gekko_load_replay(GekkoSession* session, const unsigned char* 
 // returns the application data of the replay loaded into a replay session,
 // or null when it has none. the memory is owned by the session.
 GEKKONET_API const unsigned char* gekko_replay_user_data(GekkoSession* session, unsigned int* length);
+
+// sets the function which receives the messages GekkoNet logs. null silences them.
+GEKKONET_API void gekko_set_log_callback(GekkoLogCallback callback);
+
+// the built in logger, writes errors and warnings to stderr.
+GEKKONET_API void gekko_default_logger(GekkoLogLevel level, const char* message);
+
+// makes the built in logger also append its messages to a file. null closes it.
+GEKKONET_API bool gekko_default_logger_set_file(const char* path);
 
 #ifndef GEKKONET_NO_ASIO
 

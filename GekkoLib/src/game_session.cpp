@@ -1,8 +1,9 @@
 #include "session/game_session.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cstring>
+
+#include "log.h"
 
 Gekko::GameSession::GameSession()
 {
@@ -32,6 +33,10 @@ void Gekko::GameSession::Init(GekkoConfig* config)
 
     // get given configs
     std::memcpy(&_config, config, sizeof(GekkoConfig));
+
+    if (_config.max_input_prediction_window > InputBuffer::DEFAULT_BUFF_SIZE / 2) {
+        Log(GekkoLogWarning, "max_input_prediction_window lowered from %u to %u", (u32)_config.max_input_prediction_window, (u32)(InputBuffer::DEFAULT_BUFF_SIZE / 2));
+    }
 
     _config.max_input_prediction_window = std::min(_config.max_input_prediction_window, (u8)(InputBuffer::DEFAULT_BUFF_SIZE / 2));
     _input_prediction_window = _config.max_input_prediction_window;
@@ -102,6 +107,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
 
     if (type == GekkoSpectator) {
         if (_started && _config.state_size == 0) {
+            Log(GekkoLogWarning, "cannot add a spectator to a started session without a state size");
             return ERR;
         }
 
@@ -110,6 +116,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
         _msg.ReclaimDisconnectedSpectators();
 
         if (_msg.spectators.size() >= _config.max_spectators) {
+            Log(GekkoLogWarning, "cannot add a spectator, all %u slots are in use", (u32)_config.max_spectators);
             return ERR;
         }
 
@@ -138,6 +145,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
     }
     else {
         if (_started || _msg.locals.size() + _msg.remotes.size() >= _config.num_players) {
+            Log(GekkoLogWarning, _started ? "cannot add a player to a started session" : "cannot add a player, all slots are in use");
             return ERR;
         }
 
@@ -149,6 +157,7 @@ i32 Gekko::GameSession::AddActor(GekkoPlayerType type, GekkoNetAddress* addr)
         else {
             // require an address when specifing a remote player
             if (addr == nullptr) {
+                Log(GekkoLogWarning, "cannot add a remote player without an address");
                 return ERR;
             }
 
@@ -456,7 +465,7 @@ void Gekko::GameSession::HandleSavingConfirmedFrame()
     const Frame confirmed_frame = GetConfirmedFrame();
     const Frame current = _sync.GetCurrentFrame();
 
-    assert(_last_saved_frame < confirmed_frame);
+    GEKKO_ASSERT(_last_saved_frame < confirmed_frame);
 
     const Frame sync_frame = _last_saved_frame;
     const Frame frame_to_save = std::min(current - 1, confirmed_frame);
@@ -476,7 +485,7 @@ void Gekko::GameSession::HandleSavingConfirmedFrame()
     }
 
     // make sure that we are back where we started.
-    assert(_sync.GetCurrentFrame() == current);
+    GEKKO_ASSERT(_sync.GetCurrentFrame() == current);
 }
 
 void Gekko::GameSession::SendSessionHealthCheck()
@@ -515,7 +524,7 @@ void Gekko::GameSession::SendSessionHealthCheck()
 
         auto sav = _storage.GetState(confirmed);
 
-        assert(sav->frame == confirmed);
+        GEKKO_ASSERT(sav->frame == confirmed);
 
         checksum = sav->checksum;
     }
@@ -577,6 +586,7 @@ void Gekko::GameSession::SessionIntegrityCheck()
         for (auto& player : _msg.remotes) {
             if (player->session_health.count(iter->first)) {
                 if (player->session_health[iter->first] != iter->second) {
+                    Log(GekkoLogInfo, "desync detected with player %d at frame %d", player->handle, iter->first);
                     _msg.session_events.AddDesyncDetectedEvent(
                         iter->first,
                         player->handle,
@@ -779,7 +789,7 @@ void Gekko::GameSession::CaptureSpectatorState()
         _sync.IncrementFrame();
     }
 
-    assert(_sync.GetCurrentFrame() == current);
+    GEKKO_ASSERT(_sync.GetCurrentFrame() == current);
 }
 
 void Gekko::GameSession::HandleRollback()
@@ -828,7 +838,7 @@ void Gekko::GameSession::HandleRollback()
     _sync.ClearIncorrectFramesUpTo(current);
 
     // make sure that we are back where we started.
-    assert(_sync.GetCurrentFrame() == current);
+    GEKKO_ASSERT(_sync.GetCurrentFrame() == current);
 }
 
 void Gekko::GameSession::Poll()
@@ -876,6 +886,7 @@ bool Gekko::GameSession::AllActorsValid()
 
         // if none returned that the session is ready!
         _msg.session_events.AddSessionStartedEvent();
+        Log(GekkoLogInfo, "session started");
 
         _started = true;
 
@@ -895,7 +906,11 @@ void Gekko::GameSession::HandleReceivedInputs()
             const Frame last_recv = _sync.GetLastReceivedFrom(handle) + 1;
             const Frame last_added = _msg.GetLastAddedInputFrom(handle);
 
-            assert(last_added - last_recv <= 128); // more then 128 frames behind sounds incorrect.
+            if (last_added - last_recv > 128) {
+                Log(GekkoLogWarning, "player %d sent more inputs than the session can hold, disconnecting it", handle);
+                _msg.DisconnectActor(handle);
+                continue;
+            }
 
             auto& input_q = _msg.GetNetPlayerQueue(handle);
             const Frame min_frame = last_added - (i32)input_q.size() + 1;

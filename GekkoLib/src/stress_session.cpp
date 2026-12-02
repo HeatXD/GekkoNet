@@ -1,6 +1,8 @@
 #include "session/stress_session.h"
-#include <cassert>
+
 #include <cstring>
+
+#include "log.h"
 
 
 Gekko::StressSession::StressSession()
@@ -178,7 +180,7 @@ void Gekko::StressSession::HandleRollback()
     }
 
     // make sure that we are back where we started.
-    assert(_sync.GetCurrentFrame() == current);
+    GEKKO_ASSERT(_sync.GetCurrentFrame() == current);
 }
 
 void Gekko::StressSession::CheckForDesyncs(Frame check_frame)
