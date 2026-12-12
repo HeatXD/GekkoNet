@@ -8,19 +8,14 @@ option(NO_ASIO_BUILD "Exclude ASIO from the build" OFF)
 # Create both static and shared library targets
 add_library(GekkoNet)
 
-# Set the C++ standard
 set_target_properties(GekkoNet PROPERTIES
+    # Set the C++ standard
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS ON
-    CXX_SCAN_FOR_MODULES OFF)
-
-if(MSVC)
-    set_property(TARGET GekkoNet PROPERTY MSVC_RUNTIME_LIBRARY
-        "MultiThreaded$<$<BOOL:${BUILD_SHARED_LIBS}>:DLL>$<$<CONFIG:Debug>:Debug>")
-elseif(NOT WIN32)
-    set_property(TARGET GekkoNet PROPERTY POSITION_INDEPENDENT_CODE ON)
-endif()
+    CXX_SCAN_FOR_MODULES OFF
+    # multithreading on msvc
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<BOOL:${BUILD_SHARED_LIBS}>:DLL>$<$<CONFIG:Debug>:Debug>")
 
 # Include directories for your project headers
 target_include_directories(GekkoNet
