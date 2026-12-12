@@ -1,22 +1,6 @@
-# Set the C++ standard
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS ON)
-
 # Option to build both shared and static libraries
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 option(BUILD_DOCS "Build documentation" OFF)
-
-if(MSVC)
-    if(BUILD_SHARED_LIBS)
-        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-    else()
-        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
-    endif()
-elseif(NOT WIN32)
-    # GCC/Clang flags
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
-endif()
 
 # Option to exclude ASIO from the shared and static libraries
 option(NO_ASIO_BUILD "Exclude ASIO from the build" OFF)
@@ -24,9 +8,25 @@ option(NO_ASIO_BUILD "Exclude ASIO from the build" OFF)
 # Create both static and shared library targets
 add_library(GekkoNet)
 
+# Set the C++ standard
+set_target_properties(GekkoNet PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS ON
+    CXX_SCAN_FOR_MODULES OFF)
+
+if(MSVC)
+    if(BUILD_SHARED_LIBS)
+        set_property(TARGET GekkoNet PROPERTY MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+    else()
+        set_property(TARGET GekkoNet PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+    endif()
+elseif(NOT WIN32)
+    set_property(TARGET GekkoNet PROPERTY POSITION_INDEPENDENT_CODE ON)
+endif()
+
 # Include directories for your project headers
-target_include_directories(
-    GekkoNet
+target_include_directories(GekkoNet
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/private
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty)
