@@ -16,11 +16,8 @@ set_target_properties(GekkoNet PROPERTIES
     CXX_SCAN_FOR_MODULES OFF)
 
 if(MSVC)
-    if(BUILD_SHARED_LIBS)
-        set_property(TARGET GekkoNet PROPERTY MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
-    else()
-        set_property(TARGET GekkoNet PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
-    endif()
+    set_property(TARGET GekkoNet PROPERTY MSVC_RUNTIME_LIBRARY
+        "MultiThreaded$<$<BOOL:${BUILD_SHARED_LIBS}>:DLL>$<$<CONFIG:Debug>:Debug>")
 elseif(NOT WIN32)
     set_property(TARGET GekkoNet PROPERTY POSITION_INDEPENDENT_CODE ON)
 endif()
