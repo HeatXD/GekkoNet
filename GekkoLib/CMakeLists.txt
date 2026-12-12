@@ -1,6 +1,6 @@
 # Option to build both shared and static libraries
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
-option(BUILD_DOCS "Build documentation" OFF)
+option(BUILD_DOCS "Build documentation" ${PROJECT_IS_TOP_LEVEL})
 
 # Option to exclude ASIO from the shared and static libraries
 option(NO_ASIO_BUILD "Exclude ASIO from the build" OFF)
