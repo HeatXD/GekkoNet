@@ -1,6 +1,6 @@
 # Option to build both shared and static libraries
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
-option(BUILD_DOCS "Build documentation" ${PROJECT_IS_TOP_LEVEL})
+option(BUILD_DOCS "Build documentation" OFF)
 
 # Option to exclude ASIO from the shared and static libraries
 option(NO_ASIO_BUILD "Exclude ASIO from the build" OFF)
@@ -13,9 +13,7 @@ set_target_properties(GekkoNet PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS ON
-    CXX_SCAN_FOR_MODULES OFF
-    # multithreading on msvc
-    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<BOOL:${BUILD_SHARED_LIBS}>:DLL>$<$<CONFIG:Debug>:Debug>")
+    CXX_SCAN_FOR_MODULES OFF)
 
 # Include directories for your project headers
 target_include_directories(GekkoNet
