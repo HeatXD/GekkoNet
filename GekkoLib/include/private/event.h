@@ -37,6 +37,8 @@ namespace Gekko {
 
         bool AddAdvanceEvent(SyncSystem& sync, bool rolling_back, bool running_ahead = false);
 
+        void AddAdvanceEvent(Frame frame, const u8* inputs);
+
         void AddSaveEvent(SyncSystem& sync, StateStorage& storage, Frame* last_saved_frame = nullptr);
 
         void AddLoadEvent(SyncSystem& sync, StateStorage& storage);

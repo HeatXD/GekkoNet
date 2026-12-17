@@ -213,6 +213,20 @@ bool Gekko::GameEventSystem::AddAdvanceEvent(SyncSystem& sync, bool rolling_back
     return true;
 }
 
+void Gekko::GameEventSystem::AddAdvanceEvent(Frame frame, const u8* inputs)
+{
+    _current_events.push_back(_event_buffer.GetEvent(true));
+
+    auto event = _current_events.back();
+
+    event->type = GekkoAdvanceEvent;
+    event->data.adv.frame = frame;
+    event->data.adv.rolling_back = false;
+    event->data.adv.running_ahead = false;
+
+    std::memcpy(event->data.adv.inputs, inputs, event->data.adv.input_len);
+}
+
 void Gekko::GameEventSystem::AddSaveEvent(SyncSystem& sync, StateStorage& storage, Frame* last_saved_frame)
 {
     const Frame frame_to_save = sync.GetCurrentFrame();
