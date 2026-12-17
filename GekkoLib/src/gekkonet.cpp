@@ -187,6 +187,21 @@ const unsigned char* gekko_replay_user_data(GekkoSession* session, unsigned int*
     return data;
 }
 
+bool gekko_enable_rewind(GekkoSession* session, unsigned int max_frames)
+{
+    return session->EnableRewind(max_frames);
+}
+
+bool gekko_rewind(GekkoSession* session, unsigned int frames)
+{
+    return session->Rewind(frames);
+}
+
+unsigned int gekko_rewindable_frames(GekkoSession* session)
+{
+    return session->RewindableFrames();
+}
+
 void gekko_set_log_callback(GekkoLogCallback callback)
 {
     Gekko::SetLogCallback(callback);
