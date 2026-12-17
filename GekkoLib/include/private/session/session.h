@@ -28,5 +28,9 @@ struct GekkoSession {
     virtual bool SetReplayUserData(const u8* data, u32 length) { return false; }
     virtual bool LoadReplay(const u8* replay_data, u32 length) { return false; }
     virtual const u8* ReplayUserData(u32& length) { length = 0; return nullptr; }
+    virtual bool EnableRewind(u32 max_frames, u32 interval) { return false; }
+    virtual bool SetPlaybackSpeed(f32 speed) { return false; }
+    virtual bool Seek(Frame frame) { return false; }
+    virtual bool PlaybackPosition(Frame& frame, Frame& first, Frame& last) { return false; }
     virtual ~GekkoSession() = default;
 };

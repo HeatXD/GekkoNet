@@ -306,6 +306,24 @@ GEKKONET_API bool gekko_load_replay(GekkoSession* session, const unsigned char* 
 // or null when it has none. the memory is owned by the session.
 GEKKONET_API const unsigned char* gekko_replay_user_data(GekkoSession* session, unsigned int* length);
 
+// replay and spectator sessions: keeps a state every interval frames plus every input from now on,
+// issuing save events for them, so playback can go back. kept states are stored delta compressed.
+// max_frames limits how far back it can go, 0 keeps everything.
+GEKKONET_API bool gekko_enable_rewind(GekkoSession* session, unsigned int max_frames, unsigned int interval);
+
+// replay and spectator sessions: frames played per update. 1 is normal, 0 pauses, 0.5 plays a frame
+// every other update, 2 plays two. negative plays backwards and needs gekko_enable_rewind.
+// a backward frame loads the nearest kept state and resimulates up to it with rolling_back set.
+GEKKONET_API bool gekko_set_playback_speed(GekkoSession* session, float speed);
+
+// replay and spectator sessions: the next update jumps to this frame, clamped to the playback range.
+// the frames in between are resimulated with rolling_back set.
+GEKKONET_API bool gekko_seek(GekkoSession* session, int frame);
+
+// replay and spectator sessions: the last frame played and the range gekko_seek can reach.
+// last is the end of the replay or the latest frame a spectator received.
+GEKKONET_API bool gekko_playback_position(GekkoSession* session, int* frame, int* first, int* last);
+
 // sets the function which receives the messages GekkoNet logs. null silences them.
 GEKKONET_API void gekko_set_log_callback(GekkoLogCallback callback);
 
