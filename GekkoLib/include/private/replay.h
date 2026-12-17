@@ -56,6 +56,8 @@ namespace Gekko {
         bool LoadReplay(const u8* replay_data, u32 length);
         const u8* ReplayState();
         bool NextReplayInput(u8* input);
+        const u8* ReplayInput(Frame frame) const;
+        Frame LastReplayFrame() const;
         // the recorded checksum of a playback frame, frames have to be asked in order.
         bool RecordedChecksum(Frame frame, u32& checksum);
         const u8* UserData(u32& length) const;

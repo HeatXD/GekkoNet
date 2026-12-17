@@ -366,6 +366,24 @@ const u8* Gekko::ReplaySystem::ReplayState()
     return _replay.initial_state.data();
 }
 
+const u8* Gekko::ReplaySystem::ReplayInput(Frame frame) const
+{
+    if (_mode != Replaying || frame < 0) return nullptr;
+
+    const u32 size = InputSize();
+    const u64 offset = (u64)frame * size;
+    if (offset + size > _replay.inputs.size()) return nullptr;
+
+    return _replay.inputs.data() + offset;
+}
+
+Frame Gekko::ReplaySystem::LastReplayFrame() const
+{
+    if (_mode != Replaying || InputSize() == 0) return GameInput::NULL_FRAME;
+
+    return (Frame)(_replay.inputs.size() / InputSize()) - 1;
+}
+
 bool Gekko::ReplaySystem::NextReplayInput(u8* input)
 {
     if (_mode != Replaying || !input) return false;
