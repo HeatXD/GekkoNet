@@ -27,6 +27,7 @@
     <ClInclude Include="include\private\input.h" />
     <ClInclude Include="include\private\log.h" />
     <ClInclude Include="include\private\net.h" />
+    <ClInclude Include="include\private\playback.h" />
     <ClInclude Include="include\private\replay.h" />
     <ClInclude Include="include\private\session\session.h" />
     <ClInclude Include="include\private\session\game_session.h" />
@@ -45,6 +46,7 @@
     <ClCompile Include="src\log.cpp" />
     <ClCompile Include="src\net.cpp" />
     <ClCompile Include="src\player.cpp" />
+    <ClCompile Include="src\playback.cpp" />
     <ClCompile Include="src\replay.cpp" />
     <ClCompile Include="src\replay_session.cpp" />
     <ClCompile Include="src\spectator_session.cpp" />
