@@ -50,9 +50,7 @@ extern "C" {
 #define GEKKONET_API
 #endif
 
-// GekkoNet is mostly self contained memory wise using internal memory buffers.
-// Technically the user shouldnt need to free or create any memory (look at the examples).
-// The only case the user needs to create memory is when slotting in their own GekkoNetAdapter
+// the session owns its memory, only a custom GekkoNetAdapter needs memory from the user.
 typedef struct GekkoSession GekkoSession;
 
 typedef enum GekkoSessionType {
@@ -94,9 +92,7 @@ typedef struct GekkoNetResult {
 typedef struct GekkoNetAdapter {
     // send data to another peer
     void (*send_data)(GekkoNetAddress* addr, const char* data, int length);
-    // receive all packets accumulated between the last frame and now
-    // the results within the array will be freed after use using the free_data function
-    // the array itself won't be touched
+    // returns the packets received since the last call. results are freed with free_data, the array is not.
     GekkoNetResult** (*receive_data)(int* length);
     // free data function so gekkonet can cleanup data that the user created.
     void (*free_data)(void* data_ptr);
@@ -217,31 +213,24 @@ GEKKONET_API void gekko_start(GekkoSession* session, GekkoConfig* config);
 GEKKONET_API void gekko_net_adapter_set(GekkoSession* session, GekkoNetAdapter* adapter);
 
 // adds a player or spectator and returns its handle, or -1 when it doesnt fit the session.
-// remote actors require an address, local ones dont.
-// adding a spectator after the session starts also requires a nonzero state_size.
+// remote actors need an address. spectators added after the session starts need a nonzero state_size.
 GEKKONET_API int gekko_add_actor(GekkoSession* session, GekkoPlayerType player_type, GekkoNetAddress* addr);
 
-// disconnects an actor without destroying the session.
-// disconnecting a remote actor drops every actor which shares its address.
-// disconnecting a local actor means leaving the session and drops every remote actor and spectator.
+// disconnects an actor without destroying the session. a remote actor drops every actor at its address,
+// a local actor leaves the session and drops every remote actor and spectator.
 GEKKONET_API bool gekko_disconnect_actor(GekkoSession* session, int actor);
 
-// sets the time in ms without received packets before an actor is disconnected automatically.
-// a timeout of 0 disables automatic disconnecting. defaults to 5000ms.
+// ms without received packets before an actor is disconnected automatically. 0 disables it, defaults to 5000 ms.
 GEKKONET_API void gekko_set_disconnect_timeout(GekkoSession* session, unsigned int timeout);
 
-// holds a local players input back by the given amount of frames before the
-// session uses it, trading input lag for less mispredictions.
+// holds a local players input back by the given frames, trading input lag for less mispredictions.
 GEKKONET_API void gekko_set_local_delay(GekkoSession* session, int player, unsigned char delay);
 
-// simulates the given amount of frames ahead every update and rewinds them
-// on the next one, which hides local input delay.
+// simulates the given frames ahead every update and rewinds them on the next one, hiding local input delay.
 GEKKONET_API void gekko_set_runahead(GekkoSession* session, unsigned char runahead);
 
-// sets how many frames the session may predict ahead of its remote players.
-// the window is clamped to the configs max_input_prediction_window, which also
-// decides how many states the session keeps around for rolling back.
-// a window of 0 stops predicting but still corrects earlier mispredictions.
+// how many frames the session may predict ahead of its remote players, clamped to max_input_prediction_window
+// which also sets how many states are kept for rolling back. 0 stops predicting but still corrects mispredictions.
 GEKKONET_API void gekko_set_input_prediction_window(GekkoSession* session, unsigned char window);
 
 // hands the input of a local player to the session, once per player per frame.
@@ -262,49 +251,57 @@ GEKKONET_API int gekko_spectator_buffered_frames(GekkoSession* session);
 // copies the network stats gathered for a remote actor or spectator.
 GEKKONET_API void gekko_network_stats(GekkoSession* session, int player, GekkoNetworkStats* stats);
 
-// copies the rollback stats of the session. total_count is the number of rollbacks so far and the frames are the ones resimulated per rollback.
-// total_stalls is the number of updates which could not advance because inputs were missing.
+// total_count is the rollbacks so far and the frame stats are per rollback.
+// total_stalls counts updates which could not advance because inputs were missing.
 GEKKONET_API void gekko_rollback_stats(GekkoSession* session, GekkoRollbackStats* stats);
 
 // sends and receives packets without advancing the session.
 GEKKONET_API void gekko_network_poll(GekkoSession* session);
 
-// starts recording the confirmed inputs of a session. replay sessions cannot record.
-// when save_initial_state is set the session stores the gamestate the recording starts at,
-// issuing a save event whenever it doesnt hold one already, so playback can start from there.
-// the recorded inputs are packed unless disable_compression is set.
+// records the confirmed inputs, replay sessions can not record. save_initial_state stores the state the
+// recording starts at, issuing a save event when needed. inputs are packed unless disable_compression is set.
 GEKKONET_API bool gekko_start_recording(GekkoSession* session, bool save_initial_state, bool disable_compression);
 
-// stops the recording and returns the serialized replay.
-// the returned memory is owned by the session and stays valid
-// until the session records again or gets destroyed.
+// stops the recording and returns the replay, owned by the session until it records again or is destroyed.
 GEKKONET_API const unsigned char* gekko_stop_recording(GekkoSession* session, unsigned int* length);
 
-// returns the replay recorded so far without stopping the recording, for example to keep it
-// on disk while the session runs. the memory is owned by the session and stays valid
-// until the next call to gekko_peek_recording or gekko_stop_recording.
+// returns the replay so far without stopping, for example to keep it on disk while the session runs.
+// owned by the session until the next peek or stop.
 GEKKONET_API const unsigned char* gekko_peek_recording(GekkoSession* session, unsigned int* length);
 
-// stores the checksums the game returns for its saved frames in the current recording,
-// for every frame divisible by interval (1 records every saved frame, 0 none).
-// only frames whose inputs are confirmed are recorded. spectator sessions issue a save event
-// for each such frame to get its checksum. call after gekko_start_recording.
-// a replay session raises GekkoReplayDesync at the first frame whose checksum differs.
+// records the checksum of every confirmed frame divisible by interval (1 every saved frame, 0 none).
+// spectators issue a save event to get it. replays raise GekkoReplayDesync at the first mismatch.
+// call after gekko_start_recording.
 GEKKONET_API bool gekko_record_checksums(GekkoSession* session, unsigned int interval);
 
-// stores a copy of application data in the current recording, like a build id or the
-// local player. a later call replaces it. call after gekko_start_recording.
+// stores a copy of application data in the recording, like a build id or the local player. a later call replaces it.
+// call after gekko_start_recording.
 GEKKONET_API bool gekko_set_replay_user_data(GekkoSession* session, const void* data, unsigned int length);
 
-// loads a serialized replay into a replay session.
-// the config is stored within the replay so calling gekko_start is not needed.
-// a replay session saves every frame that has a recorded checksum and compares the
-// checksum the game returns with it.
+// loads a replay into a replay session. it holds the config, so gekko_start is not needed.
+// frames with a recorded checksum are saved and their checksum compared.
 GEKKONET_API bool gekko_load_replay(GekkoSession* session, const unsigned char* replay_data, unsigned int length);
 
-// returns the application data of the replay loaded into a replay session,
-// or null when it has none. the memory is owned by the session.
+// the application data of the loaded replay, null when it has none. owned by the session.
 GEKKONET_API const unsigned char* gekko_replay_user_data(GekkoSession* session, unsigned int* length);
+
+// replay and spectator sessions: keeps a state every interval frames plus every input from now on,
+// issuing save events for them, so playback can go back. kept states are stored delta compressed.
+// max_frames limits how far back it can go, 0 keeps everything.
+GEKKONET_API bool gekko_enable_rewind(GekkoSession* session, unsigned int max_frames, unsigned int interval);
+
+// replay and spectator sessions: frames played per update. 1 is normal, 0 pauses, 0.5 plays a frame
+// every other update, 2 plays two. negative plays backwards and needs gekko_enable_rewind.
+// a backward frame loads the nearest kept state and resimulates up to it with rolling_back set.
+GEKKONET_API bool gekko_set_playback_speed(GekkoSession* session, float speed);
+
+// replay and spectator sessions: the next update jumps to this frame, clamped to the playback range.
+// the frames in between are resimulated with rolling_back set.
+GEKKONET_API bool gekko_seek(GekkoSession* session, int frame);
+
+// replay and spectator sessions: the last frame played and the range gekko_seek can reach.
+// last is the end of the replay or the latest frame a spectator received.
+GEKKONET_API bool gekko_playback_position(GekkoSession* session, int* frame, int* first, int* last);
 
 // sets the function which receives the messages GekkoNet logs. null silences them.
 GEKKONET_API void gekko_set_log_callback(GekkoLogCallback callback);
@@ -317,9 +314,8 @@ GEKKONET_API bool gekko_default_logger_set_file(const char* path);
 
 #ifndef GEKKONET_NO_ASIO
 
-// creates the built in UDP adapter bound to the given port.
-// calling this again closes the socket the previous call opened.
-// returns null when the socket can not be opened.
+// creates the built in UDP adapter bound to the port, calling it again closes the previous socket.
+// null when the socket can not be opened.
 GEKKONET_API GekkoNetAdapter* gekko_default_adapter(unsigned short port);
 
 // closes the socket the built in adapter uses.

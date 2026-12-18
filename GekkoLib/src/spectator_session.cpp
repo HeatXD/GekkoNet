@@ -12,7 +12,6 @@ Gekko::SpectatorSession::SpectatorSession()
     _delay_spectator = false;
     _spectator_state_pending = false;
     _spectator_state_frame = GameInput::NULL_FRAME;
-    _checksum_pending = false;
     _last_saved_frame = GameInput::NULL_FRAME - 1;
     _config = GekkoConfig();
 }
@@ -35,9 +34,9 @@ void Gekko::SpectatorSession::Init(GekkoConfig* config)
     // setup game event system
     _game_events.Init(_config.input_size * _config.num_players);
 
-    _checksum_state.state = std::make_unique<u8[]>(_config.state_size);
-    _checksum_state.state_len = _config.state_size;
-    _checksum_pending = false;
+    _checksums.Init(_config.state_size);
+
+    _playback.Init(_config.state_size, _config.input_size * _config.num_players);
 
     // start paused so the buffer fills before playback begins
     _delay_spectator = (_config.spectator_delay > 0);
@@ -126,21 +125,15 @@ GekkoGameEvent** Gekko::SpectatorSession::UpdateSession(i32* count)
         // store the frames that went by for the replay
         UpdateRecording();
 
-        // spectator session buffer
-        if (ShouldDelaySpectator()) {
-            *count = _game_events.Count();
-            return _game_events.Data();
+        _playback.Compact();
+
+        if (_playback.NeedsState()) {
+            _playback.Start(_sync.GetCurrentFrame() - 1, _game_events);
         }
 
-        // then advance the session
-        if (_game_events.AddAdvanceEvent(_sync, false)) {
-            const Frame frame = _sync.GetCurrentFrame();
-            if (_replay.WantsChecksum(frame)) {
-                _game_events.AddStateSaveEvent(frame, &_checksum_state);
-                _checksum_pending = true;
-            }
-            _sync.IncrementFrame();
-        }
+        StoreReceivedInputs();
+
+        Play();
     }
 
     *count = _game_events.Count();
@@ -212,7 +205,7 @@ void Gekko::SpectatorSession::FlushRecording()
     // the game handled the events of the last update by now, keep what they confirmed.
     if (_replay.IsRecording() && !_replay.NeedsState()) {
         _replay.RecordInputs(_sync);
-        RecordPendingChecksum();
+        RecordPendingChecksums();
     }
 }
 
@@ -226,15 +219,105 @@ bool Gekko::SpectatorSession::SetReplayUserData(const u8* data, u32 length)
     return _replay.SetUserData(data, length);
 }
 
-void Gekko::SpectatorSession::RecordPendingChecksum()
+void Gekko::SpectatorSession::RecordPendingChecksums()
 {
-    if (!_checksum_pending) {
+    _checksums.Take([this](Frame frame, u32 checksum, u32) { _replay.RecordChecksum(frame, checksum); });
+}
+
+bool Gekko::SpectatorSession::EnableRewind(u32 max_frames, u32 interval)
+{
+    _playback.EnableRewind(max_frames, interval);
+    return true;
+}
+
+bool Gekko::SpectatorSession::SetPlaybackSpeed(f32 speed)
+{
+    _playback.SetSpeed(speed);
+    return true;
+}
+
+bool Gekko::SpectatorSession::Seek(Frame frame)
+{
+    _playback.Seek(frame);
+    return true;
+}
+
+bool Gekko::SpectatorSession::PlaybackPosition(Frame& frame, Frame& first, Frame& last)
+{
+    frame = _sync.GetCurrentFrame() - 1;
+    first = _playback.FirstFrame(frame);
+    last = std::max(frame, _sync.GetMinReceivedFrame());
+    return true;
+}
+
+void Gekko::SpectatorSession::StoreReceivedInputs()
+{
+    if (!_playback.IsRewindEnabled()) {
         return;
     }
 
-    _checksum_pending = false;
+    const Frame received = _sync.GetMinReceivedFrame();
 
-    _replay.RecordChecksum(_checksum_state.frame, _checksum_state.checksum);
+    std::unique_ptr<u8[]> inputs;
+    for (Frame frame = _playback.NextInputFrame(); frame <= received; frame++) {
+        if (!_sync.GetSpectatorInputs(inputs, frame)) {
+            break;
+        }
+
+        _playback.AddInputs(frame, inputs.get());
+    }
+}
+
+void Gekko::SpectatorSession::Play()
+{
+    Frame shown = 0, first = 0, last = 0;
+    PlaybackPosition(shown, first, last);
+
+    const bool live = !_playback.HasPlayed(shown + 1);
+    if (live && _playback.IsPlayingForward() && ShouldDelaySpectator()) {
+        return;
+    }
+
+    bool seeking = false, blocked = false;
+    const Frame target = _playback.Step(shown, first, last, seeking, blocked);
+
+    if (target < shown) {
+        _playback.AddRewindEvents(target, _game_events, [this](Frame played) { return _playback.Inputs(played); });
+        _sync.SetCurrentFrame(target + 1);
+        return;
+    }
+
+    for (Frame frame = shown + 1; frame <= target; frame++) {
+        if (!PlayFrame(frame, target, seeking)) {
+            return;
+        }
+    }
+}
+
+bool Gekko::SpectatorSession::PlayFrame(Frame frame, Frame target, bool seeking)
+{
+    const u8* stored = _playback.HasPlayed(frame) ? _playback.Inputs(frame) : nullptr;
+    if (stored) {
+        _game_events.AddAdvanceEvent(frame, stored, seeking);
+    }
+    else if (_game_events.AddAdvanceEvent(_sync, seeking)) {
+        AddFrameSave(frame, target);
+    }
+    else {
+        return false;
+    }
+
+    _sync.IncrementFrame();
+    return true;
+}
+
+void Gekko::SpectatorSession::AddFrameSave(Frame frame, Frame target)
+{
+    const u32* kept = _playback.PlayNewFrame(frame, target, _game_events);
+
+    if (_replay.WantsChecksum(frame)) {
+        _checksums.Add(frame, 0, kept, _game_events);
+    }
 }
 
 void Gekko::SpectatorSession::UpdateRecording()
@@ -250,7 +333,7 @@ void Gekko::SpectatorSession::UpdateRecording()
     _replay.RecordInputs(_sync);
 
     // spectators only play confirmed inputs, so the frame saved last update is final.
-    RecordPendingChecksum();
+    RecordPendingChecksums();
 }
 
 void Gekko::SpectatorSession::Poll()
@@ -281,6 +364,7 @@ void Gekko::SpectatorSession::Poll()
         _spectator_state_frame = state_frame;
         _spectator_state = std::move(state);
         _spectator_state_pending = true;
+        _playback.Reset();
         _delay_spectator = (_config.spectator_delay > 0);
     }
 
