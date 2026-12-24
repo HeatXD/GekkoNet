@@ -479,6 +479,7 @@ bool Gekko::MessageSystem::DisconnectActor(Handle handle)
                 MarkActorDisconnected(actor.get(), "dropped by this session");
             }
             actor->disconnect_msgs_left = NUM_DISCONNECT_MSGS;
+            actor->removed = true;
         }
     }
 
@@ -750,21 +751,28 @@ bool Gekko::MessageSystem::HasActiveRemote()
     return false;
 }
 
-bool Gekko::MessageSystem::IsCutOff(u64 now)
+Gekko::MessageSystem::Silence Gekko::MessageSystem::CheckRemoteSilence(u64 now)
 {
     const u64 silence = _disconnect_timeout - _disconnect_timeout / 4;
-    bool timed_out = false;
+    bool any_timed_out = false;
+    bool all_timed_out = true;
     for (auto& peer : remotes) {
         if (peer->GetStatus() != Connected) {
             continue;
         }
         const u64 last = peer->stats.last_received_message;
         if (last == 0 || now - last <= silence) {
-            return false;
+            return Silence::None;
         }
-        timed_out |= now - last > _disconnect_timeout;
+        const bool timed_out = now - last > _disconnect_timeout;
+        any_timed_out |= timed_out;
+        all_timed_out &= timed_out;
     }
-    return timed_out;
+
+    if (!any_timed_out) {
+        return Silence::None;
+    }
+    return all_timed_out ? Silence::Complete : Silence::Partial;
 }
 
 void Gekko::MessageSystem::HandleTooFarBehindActors(bool spectator)
@@ -776,7 +784,12 @@ void Gekko::MessageSystem::HandleTooFarBehindActors(bool spectator)
 
     const u64 now = TimeSinceEpoch();
 
-    if (!spectator && IsCutOff(now)) {
+    const Silence silence = spectator ? Silence::None : CheckRemoteSilence(now);
+    if (silence == Silence::Partial) {
+        return;
+    }
+
+    if (silence == Silence::Complete) {
         for (auto& peer : remotes) {
             if (peer->GetStatus() == Connected) {
                 peer->disconnect_msgs_left = NUM_DISCONNECT_MSGS;
@@ -898,10 +911,16 @@ void Gekko::MessageSystem::ParsePacket(NetAddress& addr, NetPacket& pkt, u32 pac
             if (player->address.Equals(addr)) {
                 if (player->GetStatus() == Disconnected) {
                     auto body = std::get_if<SyncMsg>(&pkt.body);
-                    if (i == 0 && body && pkt.header.type == SyncRequest) {
-                        SendDisconnect(&addr, body->rng_data);
+                    if (i != 0 || !body || pkt.header.type != SyncRequest) {
+                        return;
                     }
-                    return;
+                    if (!_accept_spectator_state || player->removed) {
+                        SendDisconnect(&addr, body->rng_data);
+                        return;
+                    }
+                    player->SetStatus(Initiating);
+                    player->sync_num = 0;
+                    player->disconnect_msgs_left = 0;
                 }
                 player->stats.last_received_message = now;
                 player->stats.bytes_received_accum += packet_size;
