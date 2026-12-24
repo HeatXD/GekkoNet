@@ -23,6 +23,10 @@ static void handle_frame_time(
     }
 }
 
+static const float SPEEDS[] = { -4.f, -2.f, -1.f, -0.5f, 0.5f, 1.f, 2.f, 4.f };
+static const int NUM_SPEEDS = sizeof(SPEEDS) / sizeof(SPEEDS[0]);
+static const int NORMAL_SPEED = 5;
+
 static GekkoGame::Input poll_player(int player) {
     GekkoGame::Input inp = {};
     const bool* keys = SDL_GetKeyboardState(NULL);
@@ -61,6 +65,7 @@ int main(int argc, char* argv[]) {
     printf("Local Couch session with %d player(s)\n", num_players);
     printf("Controls: P0 Up/Down | P1 W/S | P2 J/L | P3 Numpad4/Numpad6 | F1/F2 delay | F3/F4 runahead\n");
     printf("Replays: F5 start/stop recording | F6 play/stop the recording\n");
+    printf("Playback: Space pause | Up/Down speed | Left/Right 1s | ,/. one frame | Home/End start/end\n");
 
     SDL_Init(SDL_INIT_VIDEO);
     SDL_Window* window = SDL_CreateWindow("SDL3 GekkoNet Local Session", FIELD_SIZE, FIELD_SIZE, 0);
@@ -105,6 +110,9 @@ int main(int argc, char* argv[]) {
     std::vector<unsigned char> replay_data;
     bool recording = false;
     Gamestate::State live_state = {};
+    Timeline timeline = {};
+    int speed = NORMAL_SPEED;
+    bool paused = false;
 
     bool running = true;
     while (running) {
@@ -116,6 +124,38 @@ int main(int argc, char* argv[]) {
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) {
                 running = false;
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && replay) {
+                switch (event.key.key) {
+                case SDLK_SPACE:
+                    paused = !paused;
+                    gekko_set_playback_speed(replay, paused ? 0.f : SPEEDS[speed]);
+                    break;
+                case SDLK_UP:
+                case SDLK_DOWN:
+                    speed = SDL_clamp(speed + (event.key.key == SDLK_UP ? 1 : -1), 0, NUM_SPEEDS - 1);
+                    paused = false;
+                    gekko_set_playback_speed(replay, SPEEDS[speed]);
+                    break;
+                case SDLK_LEFT:
+                    gekko_seek(replay, timeline.frame - TARGET_FPS);
+                    break;
+                case SDLK_RIGHT:
+                    gekko_seek(replay, timeline.frame + TARGET_FPS);
+                    break;
+                case SDLK_COMMA:
+                case SDLK_PERIOD:
+                    paused = true;
+                    gekko_set_playback_speed(replay, 0.f);
+                    gekko_seek(replay, timeline.frame + (event.key.key == SDLK_PERIOD ? 1 : -1));
+                    break;
+                case SDLK_HOME:
+                    gekko_seek(replay, timeline.first);
+                    break;
+                case SDLK_END:
+                    gekko_seek(replay, timeline.last);
+                    break;
+                }
             }
             if (event.type == SDL_EVENT_KEY_DOWN) {
                 switch (event.key.key) {
@@ -187,6 +227,10 @@ int main(int argc, char* argv[]) {
                     gekko_create(&replay, GekkoReplaySession);
                     if (gekko_load_replay(replay, replay_data.data(), (unsigned int)replay_data.size())) {
                         live_state = gs.state;
+                        gekko_enable_rewind(replay, 0, TARGET_FPS / 2);
+                        gekko_playback_position(replay, &timeline.frame, &timeline.first, &timeline.last);
+                        speed = NORMAL_SPEED;
+                        paused = false;
                         unsigned int user_len = 0;
                         const unsigned char* user = gekko_replay_user_data(replay, &user_len);
                         int recorded_players = 0;
@@ -250,21 +294,23 @@ int main(int argc, char* argv[]) {
                         session_events[i]->data.replay_desynced.recorded_checksum);
                 }
                 if (session_events[i]->type == GekkoReplayFinished) {
-                    gekko_destroy(&replay);
-                    gs.state = live_state;
-                    printf("replay finished\n");
-                    break;
+                    printf("replay finished, rewind it or press F6 to go back\n");
                 }
             }
+            gekko_playback_position(replay, &timeline.frame, &timeline.first, &timeline.last);
         }
 
-        gs.Draw(renderer);
-
-        const char* mode = replay ? " | replay" : (recording ? " | recording" : "");
+        gs.Draw(renderer, replay ? &timeline : nullptr);
 
         char title[128];
-        snprintf(title, sizeof(title), "local couch session | players: %d | delay: %d | runahead: %d%s",
-            num_players, current_delay, current_runahead, mode);
+        if (replay) {
+            snprintf(title, sizeof(title), "replay | frame: %d/%d | speed: %.1fx%s",
+                timeline.frame, timeline.last, SPEEDS[speed], paused ? " | paused" : "");
+        }
+        else {
+            snprintf(title, sizeof(title), "local couch session | players: %d | delay: %d | runahead: %d%s",
+                num_players, current_delay, current_runahead, recording ? " | recording" : "");
+        }
         SDL_SetWindowTitle(window, title);
 
         handle_frame_time(frame_start, frame_time_ns, frame_delay_ns, performance_frequency);

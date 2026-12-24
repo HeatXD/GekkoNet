@@ -84,6 +84,7 @@ namespace Gekko {
     };
 
     struct DisconnectMsg {
+        bool dropped;
     };
 
     // claims which inputs the sender holds for a disconnected player and carries

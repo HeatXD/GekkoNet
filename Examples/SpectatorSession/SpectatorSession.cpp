@@ -13,6 +13,10 @@
 #include <vector>
 #include <sstream>
 
+static const float SPEEDS[] = { -4.f, -2.f, -1.f, -0.5f, 0.5f, 1.f, 2.f, 4.f };
+static const int NUM_SPEEDS = sizeof(SPEEDS) / sizeof(SPEEDS[0]);
+static const int NORMAL_SPEED = 5;
+
 static void handle_frame_time(
     const uint64_t& frame_start,
     uint64_t& frame_time_ns,
@@ -101,6 +105,7 @@ int main(int argc, char* argv[]) {
 
     if (is_spectator) {
         printf("Spectator mode - Local port: %d, Host port: %d\n", local_port, remote_port);
+        printf("Playback: Space pause | Up/Down speed | Left/Right 1s | ,/. one frame | Home oldest | End live\n");
     }
     else {
         printf("Host mode - Local port: %d, Spectator slots: %zu\n",
@@ -161,11 +166,17 @@ int main(int argc, char* argv[]) {
         std::string host_address = "127.0.0.1:" + std::to_string(remote_port);
         GekkoNetAddress address = { (void*)host_address.c_str(), (unsigned int)host_address.size() };
         stats_handle = gekko_add_actor(session, GekkoRemotePlayer, &address);
+        gekko_enable_rewind(session, TARGET_FPS * 120, TARGET_FPS / 2);
     }
 
     // setup game
     Gamestate gs = {};
     gs.Init(NUM_PLAYERS);
+
+    Timeline timeline = {};
+    int speed = NORMAL_SPEED;
+    bool paused = false;
+    bool live = true;
 
     bool running = true;
     while (running) {
@@ -196,6 +207,48 @@ int main(int argc, char* argv[]) {
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) {
                 running = false;
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && is_spectator) {
+                switch (event.key.key) {
+                case SDLK_SPACE:
+                    paused = !paused;
+                    gekko_set_playback_speed(session, paused ? 0.f : SPEEDS[speed]);
+                    live = false;
+                    break;
+                case SDLK_UP:
+                case SDLK_DOWN:
+                    speed = SDL_clamp(speed + (event.key.key == SDLK_UP ? 1 : -1), 0, NUM_SPEEDS - 1);
+                    paused = false;
+                    gekko_set_playback_speed(session, SPEEDS[speed]);
+                    live = false;
+                    break;
+                case SDLK_LEFT:
+                    gekko_seek(session, timeline.frame - TARGET_FPS);
+                    live = false;
+                    break;
+                case SDLK_RIGHT:
+                    gekko_seek(session, timeline.frame + TARGET_FPS);
+                    live = false;
+                    break;
+                case SDLK_COMMA:
+                case SDLK_PERIOD:
+                    paused = true;
+                    gekko_set_playback_speed(session, 0.f);
+                    gekko_seek(session, timeline.frame + (event.key.key == SDLK_PERIOD ? 1 : -1));
+                    live = false;
+                    break;
+                case SDLK_HOME:
+                    gekko_seek(session, timeline.first);
+                    live = false;
+                    break;
+                case SDLK_END:
+                    speed = NORMAL_SPEED;
+                    paused = false;
+                    live = true;
+                    gekko_set_playback_speed(session, SPEEDS[speed]);
+                    gekko_seek(session, timeline.last - (int)config.spectator_delay);
+                    break;
+                }
             }
         }
 
@@ -263,33 +316,42 @@ int main(int argc, char* argv[]) {
 
             case GekkoAdvanceEvent:
                 Input inputs[MAX_PLAYERS] = {};
-                printf("f%d,", event->data.adv.frame);
                 for (int j = 0; j < NUM_PLAYERS; j++) {
                     inputs[j] = ((Input*)(event->data.adv.inputs))[j];
-                    printf(" p%d %d%d%d%d", j, inputs[j].left, inputs[j].right, inputs[j].up, inputs[j].down);
                 }
-                printf("\n");
+                if (!event->data.adv.rolling_back) {
+                    printf("f%d,", event->data.adv.frame);
+                    for (int j = 0; j < NUM_PLAYERS; j++) {
+                        printf(" p%d %d%d%d%d", j, inputs[j].left, inputs[j].right, inputs[j].up, inputs[j].down);
+                    }
+                    printf("\n");
+                }
                 gs.Update(inputs);
                 break;
             }
         }
 
-        gs.Draw(renderer);
+        if (is_spectator) {
+            gekko_playback_position(session, &timeline.frame, &timeline.first, &timeline.last);
+        }
+
+        gs.Draw(renderer, is_spectator ? &timeline : nullptr);
 
         if (stats_handle >= 0) {
             GekkoNetworkStats netstats = {};
             gekko_network_stats(session, stats_handle, &netstats);
             char title[256];
             snprintf(title, sizeof(title),
-                "Pong %s | P: %ums PA: %.1fms J: %.1fms | S: %.2f R: %.2f KB/s",
+                "Pong %s%s | P: %ums PA: %.1fms J: %.1fms | S: %.2f R: %.2f KB/s",
                 is_spectator ? "Spec" : "Host",
+                !is_spectator ? "" : paused ? " (paused)" : live ? " (live)" : " (playback)",
                 netstats.last_ping, netstats.avg_ping, netstats.jitter,
                 netstats.kb_sent, netstats.kb_received);
             SDL_SetWindowTitle(window, title);
         }
 
         // a spectator that fell behind its delay runs unpaced until it caught up.
-        const bool catching_up = is_spectator &&
+        const bool catching_up = is_spectator && live &&
             gekko_spectator_buffered_frames(session) > (int)config.spectator_delay + 8;
         if (!catching_up) {
             handle_frame_time(

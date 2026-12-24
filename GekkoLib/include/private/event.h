@@ -20,9 +20,9 @@ namespace Gekko {
     private:
         u32 _input_size = 0;
 
-        u16 _index_others = 0;
+        u32 _index_others = 0;
 
-        u16 _index_advance = 0;
+        u32 _index_advance = 0;
 
         std::vector<std::unique_ptr<GekkoGameEvent>> _buffer_advance;
 
@@ -37,11 +37,15 @@ namespace Gekko {
 
         bool AddAdvanceEvent(SyncSystem& sync, bool rolling_back, bool running_ahead = false);
 
+        void AddAdvanceEvent(Frame frame, const u8* inputs, bool rolling_back);
+
         void AddSaveEvent(SyncSystem& sync, StateStorage& storage, Frame* last_saved_frame = nullptr);
 
         void AddLoadEvent(SyncSystem& sync, StateStorage& storage);
 
         void AddStateSaveEvent(Frame frame, StateEntry* state, bool portable = false);
+
+        void AddStateSaveEvent(Frame frame, u8* state, u32* state_len, u32* checksum);
 
         void AddStateLoadEvent(Frame frame, u8* state, u32 state_len);
 

@@ -30,7 +30,7 @@ namespace GekkoGame {
         }
     }
 
-    void Gamestate::Draw(SDL_Renderer* renderer) {
+    void Gamestate::Draw(SDL_Renderer* renderer, const Timeline* timeline) {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         // draw balls in play
@@ -64,6 +64,17 @@ namespace GekkoGame {
             float h = (float)(e_box.hh * 2) / GAME_SCALE;
             SDL_FRect rect = { px, py, w, h };
             SDL_RenderFillRect(renderer, &rect);
+        }
+        // draw the playback position
+        if (timeline && timeline->last > timeline->first) {
+            const float length = (float)(timeline->last - timeline->first);
+            const float played = (timeline->frame - timeline->first) / length;
+            SDL_FRect bar = { 20.f, FIELD_SIZE - 14.f, FIELD_SIZE - 40.f, 6.f };
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 80);
+            SDL_RenderFillRect(renderer, &bar);
+            bar.w *= played;
+            SDL_SetRenderDrawColor(renderer, 255, 200, 0, 255);
+            SDL_RenderFillRect(renderer, &bar);
         }
         SDL_RenderPresent(renderer);
     }

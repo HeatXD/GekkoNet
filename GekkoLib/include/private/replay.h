@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "gekko_types.h"
@@ -39,7 +40,7 @@ namespace Gekko {
         bool StartRecording(GekkoConfig config, Frame frame, bool save_state, bool disable_compression);
         const u8* StopRecording(u32& length);
         const u8* PeekRecording(u32& length);
-        void RecordInputs(SyncSystem& sync);
+        void RecordInputs(SyncSystem& sync, const std::function<const u8*(Frame)>& stored = nullptr);
         void RecordState(const u8* state, u32 length, Frame frame);
 
         bool SetChecksumInterval(u32 interval);
@@ -55,7 +56,8 @@ namespace Gekko {
 
         bool LoadReplay(const u8* replay_data, u32 length);
         const u8* ReplayState();
-        bool NextReplayInput(u8* input);
+        const u8* ReplayInput(Frame frame) const;
+        Frame LastReplayFrame() const;
         // the recorded checksum of a playback frame, frames have to be asked in order.
         bool RecordedChecksum(Frame frame, u32& checksum);
         const u8* UserData(u32& length) const;
@@ -90,7 +92,6 @@ namespace Gekko {
         bool _no_compression = false;
 
         Frame _start_frame = 0;
-        Frame _current_frame = 0;
         Frame _last_recorded_frame = GameInput::NULL_FRAME;
         Frame _last_checksum_frame = GameInput::NULL_FRAME;
 

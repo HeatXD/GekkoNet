@@ -2,6 +2,7 @@
 
 #include "log.h"
 
+#include <algorithm>
 #include <cstring>
 
 Gekko::ReplaySession::ReplaySession()
@@ -9,9 +10,6 @@ Gekko::ReplaySession::ReplaySession()
     _started = false;
     _finished = false;
     _desynced = false;
-    _checksum_pending = false;
-    _recorded_checksum = 0;
-    _inputs = nullptr;
     _config = GekkoConfig();
 }
 
@@ -38,16 +36,9 @@ GekkoGameEvent** Gekko::ReplaySession::UpdateSession(i32* count)
         // the game handled the save of the previous frame by now.
         VerifyChecksum();
 
-        if (AddNextReplayInputs()) {
-            if (_game_events.AddAdvanceEvent(_sync, false)) {
-                AddChecksumSave(_sync.GetCurrentFrame());
-                _sync.IncrementFrame();
-            }
-        }
-        else if (!_finished) {
-            _finished = true;
-            _session_events.AddReplayFinishedEvent();
-        }
+        _playback.Compact();
+
+        Play();
     }
 
     *count = _game_events.Count();
@@ -71,19 +62,15 @@ bool Gekko::ReplaySession::LoadReplay(const u8* replay_data, u32 length)
     _started = false;
     _finished = false;
     _desynced = false;
-    _checksum_pending = false;
-    _recorded_checksum = 0;
 
     try {
         _sync.Init(_config.num_players, _config.input_size);
 
         _game_events.Init(_config.input_size * _config.num_players);
 
-        _inputs = std::make_unique<u8[]>(_config.input_size * _config.num_players);
+        _playback.Init(_config.state_size, _config.input_size * _config.num_players);
 
-        _checksum_state = StateEntry();
-        _checksum_state.state = std::make_unique<u8[]>(_config.state_size);
-        _checksum_state.state_len = _config.state_size;
+        _checksums.Init(_config.state_size);
     }
     catch (...) {
         Log(GekkoLogError, "replay does not fit in memory");
@@ -107,47 +94,103 @@ void Gekko::ReplaySession::AddInitialStateLoad()
     _game_events.AddStateLoadEvent(_sync.GetCurrentFrame() - 1, (u8*)state, _config.state_size);
 }
 
-bool Gekko::ReplaySession::AddNextReplayInputs()
-{
-    if (!_inputs || !_replay.NextReplayInput(_inputs.get())) {
-        return false;
-    }
-
-    const Frame frame = _sync.GetCurrentFrame();
-
-    for (u8 player = 0; player < _config.num_players; player++) {
-        _sync.AddRemoteInput(player, _inputs.get() + (player * _config.input_size), frame);
-    }
-
-    return true;
-}
-
 const u8* Gekko::ReplaySession::ReplayUserData(u32& length)
 {
     return _replay.UserData(length);
 }
 
-void Gekko::ReplaySession::AddChecksumSave(Frame frame)
+bool Gekko::ReplaySession::EnableRewind(u32 max_frames, u32 interval)
 {
-    if (_desynced || !_replay.RecordedChecksum(frame, _recorded_checksum)) {
+    _playback.EnableRewind(max_frames, interval);
+    return true;
+}
+
+bool Gekko::ReplaySession::SetPlaybackSpeed(f32 speed)
+{
+    _playback.SetSpeed(speed);
+    return true;
+}
+
+bool Gekko::ReplaySession::Seek(Frame frame)
+{
+    _playback.Seek(frame);
+    return true;
+}
+
+bool Gekko::ReplaySession::PlaybackPosition(Frame& frame, Frame& first, Frame& last)
+{
+    frame = _sync.GetCurrentFrame() - 1;
+    first = _playback.FirstFrame(frame);
+    last = std::max(frame, _replay.LastReplayFrame());
+    return true;
+}
+
+void Gekko::ReplaySession::Play()
+{
+    Frame shown = 0, first = 0, last = 0;
+    PlaybackPosition(shown, first, last);
+
+    bool seeking = false, blocked = false;
+    Frame target = _playback.Step(shown, first, last, seeking, blocked);
+
+    if (target < shown) {
+        _playback.AddRewindEvents(target, _game_events, [this](Frame played) { return _replay.ReplayInput(played); });
+        _sync.SetCurrentFrame(target + 1);
+    }
+
+    for (Frame frame = shown + 1; frame <= target; frame++) {
+        PlayFrame(frame, target, seeking);
+        if (frame < target && _playback.Interrupt(target, seeking)) {
+            target = frame;
+        }
+    }
+
+    if (target < last) {
+        _finished = false;
+    }
+    else if (blocked && !_finished) {
+        _finished = true;
+        _session_events.AddReplayFinishedEvent();
+    }
+}
+
+void Gekko::ReplaySession::PlayFrame(Frame frame, Frame target, bool seeking)
+{
+    const u8* input = _replay.ReplayInput(frame);
+    if (!input) {
         return;
     }
 
-    _game_events.AddStateSaveEvent(frame, &_checksum_state);
-    _checksum_pending = true;
+    if (_playback.NeedsState()) {
+        _playback.Start(frame - 1, _game_events);
+    }
+
+    _game_events.AddAdvanceEvent(frame, input, seeking);
+
+    if (!_playback.HasPlayed(frame)) {
+        AddFrameSave(frame, target);
+    }
+
+    _sync.IncrementFrame();
+}
+
+void Gekko::ReplaySession::AddFrameSave(Frame frame, Frame target)
+{
+    const u32* kept = _playback.PlayNewFrame(frame, target, _game_events);
+
+    u32 expected = 0;
+    if (!_desynced && _replay.RecordedChecksum(frame, expected)) {
+        _checksums.Add(frame, expected, kept, _game_events);
+    }
 }
 
 void Gekko::ReplaySession::VerifyChecksum()
 {
-    if (!_checksum_pending) {
-        return;
-    }
-
-    _checksum_pending = false;
-
-    if (_checksum_state.checksum != _recorded_checksum) {
+    _checksums.Take([this](Frame frame, u32 checksum, u32 expected) {
         // only the first mismatch is reported, every later frame follows from it.
-        _desynced = true;
-        _session_events.AddReplayDesyncEvent(_checksum_state.frame, _checksum_state.checksum, _recorded_checksum);
-    }
+        if (!_desynced && checksum != expected) {
+            _desynced = true;
+            _session_events.AddReplayDesyncEvent(frame, checksum, expected);
+        }
+    });
 }

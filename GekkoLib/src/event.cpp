@@ -39,7 +39,7 @@ void Gekko::GameEventBuffer::Reset()
 GekkoGameEvent* Gekko::GameEventBuffer::GetEvent(bool advance)
 {
     auto& buff = advance ? _buffer_advance : _buffer_others;
-    u16& idx = advance ? _index_advance : _index_others;
+    u32& idx = advance ? _index_advance : _index_others;
 
     idx++;
 
@@ -213,6 +213,20 @@ bool Gekko::GameEventSystem::AddAdvanceEvent(SyncSystem& sync, bool rolling_back
     return true;
 }
 
+void Gekko::GameEventSystem::AddAdvanceEvent(Frame frame, const u8* inputs, bool rolling_back)
+{
+    _current_events.push_back(_event_buffer.GetEvent(true));
+
+    auto event = _current_events.back();
+
+    event->type = GekkoAdvanceEvent;
+    event->data.adv.frame = frame;
+    event->data.adv.rolling_back = rolling_back;
+    event->data.adv.running_ahead = false;
+
+    std::memcpy(event->data.adv.inputs, inputs, event->data.adv.input_len);
+}
+
 void Gekko::GameEventSystem::AddSaveEvent(SyncSystem& sync, StateStorage& storage, Frame* last_saved_frame)
 {
     const Frame frame_to_save = sync.GetCurrentFrame();
@@ -247,6 +261,20 @@ void Gekko::GameEventSystem::AddStateSaveEvent(Frame frame, StateEntry* state, b
     event->data.save.state = state->state.get();
     event->data.save.checksum = &state->checksum;
     event->data.save.state_len = &state->state_len;
+}
+
+void Gekko::GameEventSystem::AddStateSaveEvent(Frame frame, u8* state, u32* state_len, u32* checksum)
+{
+    _current_events.push_back(_event_buffer.GetEvent(false));
+
+    auto event = _current_events.back();
+    event->type = GekkoSaveEvent;
+
+    event->data.save.frame = frame;
+    event->data.save.portable = false;
+    event->data.save.state = state;
+    event->data.save.checksum = checksum;
+    event->data.save.state_len = state_len;
 }
 
 void Gekko::GameEventSystem::AddStateLoadEvent(Frame frame, u8* state, u32 state_len)

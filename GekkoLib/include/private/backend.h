@@ -87,6 +87,8 @@ namespace Gekko {
 
 		u8 disconnect_msgs_left = 0;
 
+		bool removed = false;
+
 		u64 last_disconnect_msg_time = 0;
 
         // Late spectators load this state before the host starts sending inputs.
@@ -225,7 +227,13 @@ namespace Gekko {
 
 		void SendPendingClaims();
 
-		void HandleUnrecoverableGap();
+		void DropRemotes(const char* reason);
+
+		bool HasActiveRemote();
+
+		enum class Silence { None, Partial, Complete };
+
+		Silence CheckRemoteSilence(u64 now);
 
 		u64 TimeSinceEpoch();
 

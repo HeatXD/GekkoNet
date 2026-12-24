@@ -6,6 +6,7 @@
 #include "backend.h"
 #include "event.h"
 #include "replay.h"
+#include "playback.h"
 #include "sync.h"
 
 #include <vector>
@@ -46,6 +47,14 @@ namespace Gekko {
 
         bool SetReplayUserData(const u8* data, u32 length) override;
 
+        bool EnableRewind(u32 max_frames, u32 interval) override;
+
+        bool SetPlaybackSpeed(f32 speed) override;
+
+        bool Seek(Frame frame) override;
+
+        bool PlaybackPosition(Frame& frame, Frame& first, Frame& last) override;
+
 	private:
         // room for a spectator that fell behind (a minute at 60 fps).
         static const u32 CATCH_UP_FRAMES = 3600;
@@ -64,7 +73,17 @@ namespace Gekko {
 
         void FlushRecording();
 
-        void RecordPendingChecksum();
+        void RecordInputs();
+
+        void RecordPendingChecksums();
+
+        void StoreReceivedInputs();
+
+        void Play();
+
+        bool PlayFrame(Frame frame, Frame target, bool seeking);
+
+        void AddFrameSave(Frame frame, Frame target);
 
 	private:
 		bool _started;
@@ -85,6 +104,8 @@ namespace Gekko {
 
         ReplaySystem _replay;
 
+        PlaybackSystem _playback;
+
         bool _spectator_state_pending;
 
         Frame _spectator_state_frame;
@@ -92,8 +113,6 @@ namespace Gekko {
         std::vector<u8> _spectator_state;
 
         // a spectator does not save on its own, it saves the frames a recording checksums.
-        StateEntry _checksum_state;
-
-        bool _checksum_pending;
+        ChecksumQueue _checksums;
 	};
 }

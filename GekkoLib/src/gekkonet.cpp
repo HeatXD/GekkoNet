@@ -187,6 +187,34 @@ const unsigned char* gekko_replay_user_data(GekkoSession* session, unsigned int*
     return data;
 }
 
+bool gekko_enable_rewind(GekkoSession* session, unsigned int max_frames, unsigned int interval)
+{
+    return session->EnableRewind(max_frames, interval);
+}
+
+bool gekko_set_playback_speed(GekkoSession* session, float speed)
+{
+    return session->SetPlaybackSpeed(speed);
+}
+
+bool gekko_seek(GekkoSession* session, int frame)
+{
+    return session->Seek(frame);
+}
+
+bool gekko_playback_position(GekkoSession* session, int* frame, int* first, int* last)
+{
+    Frame shown = 0, oldest = 0, latest = 0;
+    if (!session->PlaybackPosition(shown, oldest, latest)) {
+        return false;
+    }
+
+    if (frame) *frame = shown;
+    if (first) *first = oldest;
+    if (last) *last = latest;
+    return true;
+}
+
 void gekko_set_log_callback(GekkoLogCallback callback)
 {
     Gekko::SetLogCallback(callback);
