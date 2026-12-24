@@ -227,7 +227,10 @@ void Gekko::MessageSystem::SendDisconnect(NetAddress* addr, u32 magic)
     message->pkt.header.type = Disconnect;
     message->pkt.header.magic = magic;
 
-    message->pkt.body = DisconnectMsg();
+    DisconnectMsg body = {};
+    body.dropped = HasActiveRemote();
+
+    message->pkt.body = body;
 }
 
 void Gekko::MessageSystem::SendPendingDisconnects()
@@ -728,15 +731,40 @@ void Gekko::MessageSystem::SendPendingClaims()
     }
 }
 
-void Gekko::MessageSystem::HandleUnrecoverableGap()
+void Gekko::MessageSystem::DropRemotes(const char* reason)
 {
-    // we lack inputs the session agreed on and cant obtain them anymore,
-    // drop every peer since we cant simulate in agreement any longer.
     for (auto& peer : remotes) {
         if (peer->GetStatus() != Disconnected) {
-            MarkActorDisconnected(peer.get(), "inputs the session agreed on are missing");
+            MarkActorDisconnected(peer.get(), reason);
         }
     }
+}
+
+bool Gekko::MessageSystem::HasActiveRemote()
+{
+    for (auto& peer : remotes) {
+        if (peer->GetStatus() != Disconnected) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Gekko::MessageSystem::IsCutOff(u64 now)
+{
+    const u64 silence = _disconnect_timeout - _disconnect_timeout / 4;
+    bool timed_out = false;
+    for (auto& peer : remotes) {
+        if (peer->GetStatus() != Connected) {
+            continue;
+        }
+        const u64 last = peer->stats.last_received_message;
+        if (last == 0 || now - last <= silence) {
+            return false;
+        }
+        timed_out |= now - last > _disconnect_timeout;
+    }
+    return timed_out;
 }
 
 void Gekko::MessageSystem::HandleTooFarBehindActors(bool spectator)
@@ -747,6 +775,17 @@ void Gekko::MessageSystem::HandleTooFarBehindActors(bool spectator)
     }
 
     const u64 now = TimeSinceEpoch();
+
+    if (!spectator && IsCutOff(now)) {
+        for (auto& peer : remotes) {
+            if (peer->GetStatus() == Connected) {
+                peer->disconnect_msgs_left = NUM_DISCONNECT_MSGS;
+            }
+        }
+        DropRemotes("every remote went silent");
+        return;
+    }
+
 	for (auto& actor : spectator ? spectators : remotes) {
 		if (actor->GetStatus() == Connected) {
             // give the actor a chance to save itself.
@@ -857,6 +896,13 @@ void Gekko::MessageSystem::ParsePacket(NetAddress& addr, NetPacket& pkt, u32 pac
 
         for (auto& player : *current) {
             if (player->address.Equals(addr)) {
+                if (player->GetStatus() == Disconnected) {
+                    auto body = std::get_if<SyncMsg>(&pkt.body);
+                    if (i == 0 && body && pkt.header.type == SyncRequest) {
+                        SendDisconnect(&addr, body->rng_data);
+                    }
+                    return;
+                }
                 player->stats.last_received_message = now;
                 player->stats.bytes_received_accum += packet_size;
             }
@@ -964,33 +1010,32 @@ void Gekko::MessageSystem::OnSyncResponse(NetAddress& addr, NetPacket& pkt)
         }
 
         for (auto& player : *current) {
+            if (!player->address.Equals(addr)) {
+                continue;
+            }
+
             if (player->GetStatus() == Connected) {
                 // connected but the remote is still asking ? maybe high packet loss? send a response again
                 should_send++;
                 continue;
             }
 
-            if (player->address.Equals(addr)) {
-                player->session_magic = body->rng_data;
-                if (player->sync_num < NUM_TO_SYNC) {
-                    player->sync_num++;
-                    should_send++;
-                    player->stats.last_sent_sync_message = now;
-                    session_events.AddPlayerSyncingEvent(
-                        player->handle,
-                        player->sync_num,
-                        NUM_TO_SYNC
-                    );
-                    continue;
-                }
-
-                if (player->sync_num >= NUM_TO_SYNC) {
-                    player->SetStatus(Connected);
-                    session_events.AddPlayerConnectedEvent(player->handle);
-                    Log(GekkoLogInfo, "actor %d connected", player->handle);
-                    continue;
-                }
+            player->session_magic = body->rng_data;
+            if (player->sync_num < NUM_TO_SYNC) {
+                player->sync_num++;
+                should_send++;
+                player->stats.last_sent_sync_message = now;
+                session_events.AddPlayerSyncingEvent(
+                    player->handle,
+                    player->sync_num,
+                    NUM_TO_SYNC
+                );
+                continue;
             }
+
+            player->SetStatus(Connected);
+            session_events.AddPlayerConnectedEvent(player->handle);
+            Log(GekkoLogInfo, "actor %d connected", player->handle);
         }
     }
 
@@ -1307,6 +1352,11 @@ void Gekko::MessageSystem::OnDisconnect(NetAddress& addr, NetPacket& pkt)
         return;
     }
 
+    if (body->dropped && !GetRemoteHandlesForAddress(&addr).empty()) {
+        DropRemotes("a peer dropped this session");
+        return;
+    }
+
     // the peer at this address left the session, so every actor it hosts is gone.
     std::vector<std::unique_ptr<Player>>* current = &remotes;
     for (u32 i = 0; i < 2; i++)
@@ -1362,7 +1412,7 @@ void Gekko::MessageSystem::OnDisconnectClaim(NetAddress& addr, NetPacket& pkt)
     // a raise this late may touch frames the session already confirmed,
     // failing the session beats silently drifting apart from the other peers.
     if (TimeSinceEpoch() - plyr->last_claim_raise_time >= NetStats::DISCONNECT_CLAIM_HOLD) {
-        HandleUnrecoverableGap();
+        DropRemotes("inputs the session agreed on are missing");
         return;
     }
 
@@ -1371,7 +1421,7 @@ void Gekko::MessageSystem::OnDisconnectClaim(NetAddress& addr, NetPacket& pkt)
 
     if (next < body->start_frame) {
         // the gap cant be bridged, the local session cant stay in agreement.
-        HandleUnrecoverableGap();
+        DropRemotes("inputs the session agreed on are missing");
         return;
     }
 

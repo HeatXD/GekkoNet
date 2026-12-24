@@ -225,7 +225,11 @@ namespace Gekko {
 
 		void SendPendingClaims();
 
-		void HandleUnrecoverableGap();
+		void DropRemotes(const char* reason);
+
+		bool HasActiveRemote();
+
+		bool IsCutOff(u64 now);
 
 		u64 TimeSinceEpoch();
 
