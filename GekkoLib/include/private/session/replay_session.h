@@ -37,8 +37,6 @@ namespace Gekko {
     private:
         void AddInitialStateLoad();
 
-        bool AddNextReplayInputs();
-
         void Play();
 
         void PlayFrame(Frame frame, Frame target, bool seeking);
@@ -67,7 +65,5 @@ namespace Gekko {
         ReplaySystem _replay;
 
         PlaybackSystem _playback;
-
-        std::unique_ptr<u8[]> _inputs;
     };
 }

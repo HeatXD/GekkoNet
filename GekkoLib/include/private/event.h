@@ -20,9 +20,9 @@ namespace Gekko {
     private:
         u32 _input_size = 0;
 
-        u16 _index_others = 0;
+        u32 _index_others = 0;
 
-        u16 _index_advance = 0;
+        u32 _index_advance = 0;
 
         std::vector<std::unique_ptr<GekkoGameEvent>> _buffer_advance;
 

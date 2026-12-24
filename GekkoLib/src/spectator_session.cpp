@@ -130,8 +130,9 @@ GekkoGameEvent** Gekko::SpectatorSession::UpdateSession(i32* count)
         if (_playback.NeedsState()) {
             _playback.Start(_sync.GetCurrentFrame() - 1, _game_events);
         }
-
-        StoreReceivedInputs();
+        else if (!_playback.IsStarted()) {
+            _playback.TrimInputs(_sync.GetCurrentFrame());
+        }
 
         Play();
     }
@@ -183,12 +184,15 @@ void Gekko::SpectatorSession::NetworkPoll()
 
 bool Gekko::SpectatorSession::StartRecording(bool save_initial_state, bool disable_compression)
 {
+    _checksums.Clear();
+
     return _replay.StartRecording(_config, _sync.GetCurrentFrame(), save_initial_state, disable_compression);
 }
 
 const u8* Gekko::SpectatorSession::StopRecording(u32& length)
 {
     FlushRecording();
+    _checksums.Clear();
 
     return _replay.StopRecording(length);
 }
@@ -204,7 +208,7 @@ void Gekko::SpectatorSession::FlushRecording()
 {
     // the game handled the events of the last update by now, keep what they confirmed.
     if (_replay.IsRecording() && !_replay.NeedsState()) {
-        _replay.RecordInputs(_sync);
+        RecordInputs();
         RecordPendingChecksums();
     }
 }
@@ -217,6 +221,11 @@ bool Gekko::SpectatorSession::RecordChecksums(u32 interval)
 bool Gekko::SpectatorSession::SetReplayUserData(const u8* data, u32 length)
 {
     return _replay.SetUserData(data, length);
+}
+
+void Gekko::SpectatorSession::RecordInputs()
+{
+    _replay.RecordInputs(_sync, [this](Frame frame) { return _playback.Inputs(frame); });
 }
 
 void Gekko::SpectatorSession::RecordPendingChecksums()
@@ -252,8 +261,9 @@ bool Gekko::SpectatorSession::PlaybackPosition(Frame& frame, Frame& first, Frame
 
 void Gekko::SpectatorSession::StoreReceivedInputs()
 {
-    if (!_playback.IsRewindEnabled()) {
-        return;
+    const Frame current = _sync.GetCurrentFrame();
+    if (!_playback.IsStarted() && _playback.NextInputFrame() < current) {
+        _playback.TrimInputs(current);
     }
 
     const Frame received = _sync.GetMinReceivedFrame();
@@ -291,20 +301,24 @@ void Gekko::SpectatorSession::Play()
         if (!PlayFrame(frame, target, seeking)) {
             return;
         }
+        if (frame < target && _playback.Interrupt(target, seeking)) {
+            return;
+        }
     }
 }
 
 bool Gekko::SpectatorSession::PlayFrame(Frame frame, Frame target, bool seeking)
 {
-    const u8* stored = _playback.HasPlayed(frame) ? _playback.Inputs(frame) : nullptr;
+    const u8* stored = _playback.Inputs(frame);
     if (stored) {
         _game_events.AddAdvanceEvent(frame, stored, seeking);
     }
-    else if (_game_events.AddAdvanceEvent(_sync, seeking)) {
-        AddFrameSave(frame, target);
-    }
-    else {
+    else if (!_game_events.AddAdvanceEvent(_sync, seeking)) {
         return false;
+    }
+
+    if (!_playback.HasPlayed(frame)) {
+        AddFrameSave(frame, target);
     }
 
     _sync.IncrementFrame();
@@ -330,7 +344,7 @@ void Gekko::SpectatorSession::UpdateRecording()
         _game_events.AddStateSaveEvent(_sync.GetCurrentFrame() - 1, _replay.PendingState());
     }
 
-    _replay.RecordInputs(_sync);
+    RecordInputs();
 
     // spectators only play confirmed inputs, so the frame saved last update is final.
     RecordPendingChecksums();
@@ -370,6 +384,8 @@ void Gekko::SpectatorSession::Poll()
 
 	// handle received inputs
 	HandleReceivedInputs();
+
+	StoreReceivedInputs();
 
 	// send network health update
 	_msg.SendNetworkHealth();

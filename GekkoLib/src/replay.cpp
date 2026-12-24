@@ -119,7 +119,7 @@ const u8* Gekko::ReplaySystem::Serialize(u32& length)
     return _bin_buffer.data();
 }
 
-void Gekko::ReplaySystem::RecordInputs(SyncSystem& sync)
+void Gekko::ReplaySystem::RecordInputs(SyncSystem& sync, const std::function<const u8*(Frame)>& stored)
 {
     if (_mode != Recording || _needs_state) return;
 
@@ -133,11 +133,15 @@ void Gekko::ReplaySystem::RecordInputs(SyncSystem& sync)
 
     std::unique_ptr<u8[]> inputs;
     for (Frame frame = _last_recorded_frame + 1; frame <= received; frame++) {
-        if (!sync.GetSpectatorInputs(inputs, frame)) {
-            break;
+        const u8* input = stored ? stored(frame) : nullptr;
+        if (!input) {
+            if (!sync.GetSpectatorInputs(inputs, frame)) {
+                break;
+            }
+            input = inputs.get();
         }
 
-        RecordInput(frame, inputs.get());
+        RecordInput(frame, input);
 
         _last_recorded_frame = frame;
     }
@@ -352,7 +356,6 @@ bool Gekko::ReplaySystem::LoadReplay(const u8* replay_data, u32 length)
         return false;
     }
 
-    _current_frame = 0;
     _next_checksum = 0;
     _mode = Replaying;
 
@@ -382,22 +385,6 @@ Frame Gekko::ReplaySystem::LastReplayFrame() const
     if (_mode != Replaying || InputSize() == 0) return GameInput::NULL_FRAME;
 
     return (Frame)(_replay.inputs.size() / InputSize()) - 1;
-}
-
-bool Gekko::ReplaySystem::NextReplayInput(u8* input)
-{
-    if (_mode != Replaying || !input) return false;
-
-    const u32 size = InputSize();
-    if (size == 0) return false;
-
-    const u64 offset = (u64)_current_frame * size;
-    if (offset + size > _replay.inputs.size()) return false;
-
-    std::memcpy(input, _replay.inputs.data() + offset, size);
-    _current_frame++;
-
-    return true;
 }
 
 bool Gekko::ReplaySystem::RecordedChecksum(Frame frame, u32& checksum)
@@ -448,7 +435,6 @@ void Gekko::ReplaySystem::Reset()
 {
     _mode = None;
     _start_frame = 0;
-    _current_frame = 0;
     _last_recorded_frame = GameInput::NULL_FRAME;
     _last_checksum_frame = GameInput::NULL_FRAME;
     _next_checksum = 0;

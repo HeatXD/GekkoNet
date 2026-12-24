@@ -39,7 +39,7 @@ void Gekko::GameEventBuffer::Reset()
 GekkoGameEvent* Gekko::GameEventBuffer::GetEvent(bool advance)
 {
     auto& buff = advance ? _buffer_advance : _buffer_others;
-    u16& idx = advance ? _index_advance : _index_others;
+    u32& idx = advance ? _index_advance : _index_others;
 
     idx++;
 

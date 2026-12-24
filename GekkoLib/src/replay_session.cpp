@@ -10,7 +10,6 @@ Gekko::ReplaySession::ReplaySession()
     _started = false;
     _finished = false;
     _desynced = false;
-    _inputs = nullptr;
     _config = GekkoConfig();
 }
 
@@ -69,8 +68,6 @@ bool Gekko::ReplaySession::LoadReplay(const u8* replay_data, u32 length)
 
         _game_events.Init(_config.input_size * _config.num_players);
 
-        _inputs = std::make_unique<u8[]>(_config.input_size * _config.num_players);
-
         _playback.Init(_config.state_size, _config.input_size * _config.num_players);
 
         _checksums.Init(_config.state_size);
@@ -95,21 +92,6 @@ void Gekko::ReplaySession::AddInitialStateLoad()
     }
 
     _game_events.AddStateLoadEvent(_sync.GetCurrentFrame() - 1, (u8*)state, _config.state_size);
-}
-
-bool Gekko::ReplaySession::AddNextReplayInputs()
-{
-    if (!_inputs || !_replay.NextReplayInput(_inputs.get())) {
-        return false;
-    }
-
-    const Frame frame = _sync.GetCurrentFrame();
-
-    for (u8 player = 0; player < _config.num_players; player++) {
-        _sync.AddRemoteInput(player, _inputs.get() + (player * _config.input_size), frame);
-    }
-
-    return true;
 }
 
 const u8* Gekko::ReplaySession::ReplayUserData(u32& length)
@@ -149,7 +131,7 @@ void Gekko::ReplaySession::Play()
     PlaybackPosition(shown, first, last);
 
     bool seeking = false, blocked = false;
-    const Frame target = _playback.Step(shown, first, last, seeking, blocked);
+    Frame target = _playback.Step(shown, first, last, seeking, blocked);
 
     if (target < shown) {
         _playback.AddRewindEvents(target, _game_events, [this](Frame played) { return _replay.ReplayInput(played); });
@@ -158,6 +140,9 @@ void Gekko::ReplaySession::Play()
 
     for (Frame frame = shown + 1; frame <= target; frame++) {
         PlayFrame(frame, target, seeking);
+        if (frame < target && _playback.Interrupt(target, seeking)) {
+            target = frame;
+        }
     }
 
     if (target < last) {
@@ -171,9 +156,8 @@ void Gekko::ReplaySession::Play()
 
 void Gekko::ReplaySession::PlayFrame(Frame frame, Frame target, bool seeking)
 {
-    if (_playback.HasPlayed(frame)) {
-        _game_events.AddAdvanceEvent(frame, _replay.ReplayInput(frame), seeking);
-        _sync.IncrementFrame();
+    const u8* input = _replay.ReplayInput(frame);
+    if (!input) {
         return;
     }
 
@@ -181,11 +165,12 @@ void Gekko::ReplaySession::PlayFrame(Frame frame, Frame target, bool seeking)
         _playback.Start(frame - 1, _game_events);
     }
 
-    if (!AddNextReplayInputs() || !_game_events.AddAdvanceEvent(_sync, seeking)) {
-        return;
+    _game_events.AddAdvanceEvent(frame, input, seeking);
+
+    if (!_playback.HasPlayed(frame)) {
+        AddFrameSave(frame, target);
     }
 
-    AddFrameSave(frame, target);
     _sync.IncrementFrame();
 }
 

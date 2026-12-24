@@ -15,6 +15,8 @@ namespace Gekko {
     public:
         void Init(u32 state_size);
 
+        void Clear();
+
         void Add(Frame frame, u32 expected, const u32* kept, GameEventSystem& events);
 
         template<typename Visit>
@@ -50,9 +52,9 @@ namespace Gekko {
 
         void EnableRewind(u32 max_frames, u32 interval);
 
-        bool IsRewindEnabled() const;
-
         bool NeedsState() const;
+
+        bool IsStarted() const;
 
         void Start(Frame frame, GameEventSystem& events);
 
@@ -65,6 +67,8 @@ namespace Gekko {
         bool IsPlayingForward() const;
 
         void Seek(Frame frame);
+
+        bool Interrupt(Frame target, bool seeking);
 
         Frame FirstFrame(Frame shown) const;
 
@@ -82,10 +86,14 @@ namespace Gekko {
 
         const u8* Inputs(Frame frame) const;
 
+        void TrimInputs(Frame first);
+
     private:
         static const i64 SPEED_SCALE = 1000;
 
         static const u32 KEYFRAME_INTERVAL = 8;
+
+        static const u64 MAX_PENDING_BYTES = 64 * 1024 * 1024;
 
         struct PackedState {
             Frame frame = GameInput::NULL_FRAME;
@@ -129,6 +137,8 @@ namespace Gekko {
         void StartBlock(Frame snapshot);
 
         void DropOldFrames();
+
+        void ForgetStates();
 
     private:
         bool _rewind_enabled = false;

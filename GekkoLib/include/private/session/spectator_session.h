@@ -73,6 +73,8 @@ namespace Gekko {
 
         void FlushRecording();
 
+        void RecordInputs();
+
         void RecordPendingChecksums();
 
         void StoreReceivedInputs();

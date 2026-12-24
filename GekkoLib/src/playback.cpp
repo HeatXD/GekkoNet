@@ -14,6 +14,11 @@ void Gekko::ChecksumQueue::Init(u32 state_size)
     _entries.clear();
 }
 
+void Gekko::ChecksumQueue::Clear()
+{
+    _entries.clear();
+}
+
 void Gekko::ChecksumQueue::Add(Frame frame, u32 expected, const u32* kept, GameEventSystem& events)
 {
     _entries.push_back({ frame, expected, 0, _state_size, kept });
@@ -36,6 +41,8 @@ void Gekko::PlaybackSystem::Init(u32 state_size, u32 inputs_size)
     _inputs_size = inputs_size;
     _speed = SPEED_SCALE;
     _accumulated = 0;
+    _pending.clear();
+    _buffers.clear();
     Reset();
 }
 
@@ -45,17 +52,17 @@ void Gekko::PlaybackSystem::EnableRewind(u32 max_frames, u32 interval)
     _max_frames = max_frames;
     _interval = std::max(interval, 1u);
     _checkpoint = (u32)std::ceil(std::sqrt((f64)_interval));
-    Reset();
-}
-
-bool Gekko::PlaybackSystem::IsRewindEnabled() const
-{
-    return _rewind_enabled;
+    ForgetStates();
 }
 
 bool Gekko::PlaybackSystem::NeedsState() const
 {
     return _rewind_enabled && !_started;
+}
+
+bool Gekko::PlaybackSystem::IsStarted() const
+{
+    return _started;
 }
 
 void Gekko::PlaybackSystem::Start(Frame frame, GameEventSystem& events)
@@ -64,12 +71,12 @@ void Gekko::PlaybackSystem::Start(Frame frame, GameEventSystem& events)
         return;
     }
 
-    Reset();
+    ForgetStates();
+    TrimInputs(frame + 1);
     _started = true;
     _first_frame = frame;
     _last_frame = frame;
     _first_snapshot = frame;
-    _first_input = frame + 1;
 
     _snapshots.emplace_back();
     _snapshots.back().frame = frame;
@@ -78,14 +85,20 @@ void Gekko::PlaybackSystem::Start(Frame frame, GameEventSystem& events)
 
 void Gekko::PlaybackSystem::Reset()
 {
-    _started = false;
+    ForgetStates();
     _seek_pending = false;
+    _inputs.clear();
+    _input_offset = 0;
+    _first_input = 0;
+}
+
+void Gekko::PlaybackSystem::ForgetStates()
+{
+    _started = false;
     _block = GameInput::NULL_FRAME;
     _previous_frame = GameInput::NULL_FRAME;
     _snapshots.clear();
     _block_states.clear();
-    _inputs.clear();
-    _input_offset = 0;
     _previous.clear();
     _loaded.clear();
 }
@@ -132,6 +145,19 @@ void Gekko::PlaybackSystem::Seek(Frame frame)
 {
     _seek_frame = frame;
     _seek_pending = true;
+}
+
+bool Gekko::PlaybackSystem::Interrupt(Frame target, bool seeking)
+{
+    if ((u64)_pending.size() * _state_size < MAX_PENDING_BYTES) {
+        return false;
+    }
+
+    if (seeking) {
+        Seek(target);
+    }
+
+    return true;
 }
 
 Frame Gekko::PlaybackSystem::FirstFrame(Frame shown) const
@@ -242,12 +268,16 @@ const u32* Gekko::PlaybackSystem::PlayNewFrame(Frame frame, Frame target, GameEv
 
 Frame Gekko::PlaybackSystem::NextInputFrame() const
 {
+    if (_inputs_size == 0) {
+        return _first_input;
+    }
+
     return _first_input + (Frame)((_inputs.size() - _input_offset) / _inputs_size);
 }
 
 void Gekko::PlaybackSystem::AddInputs(Frame frame, const u8* inputs)
 {
-    if (!_started || frame != NextInputFrame()) {
+    if (frame != NextInputFrame()) {
         return;
     }
 
@@ -262,6 +292,26 @@ const u8* Gekko::PlaybackSystem::Inputs(Frame frame) const
     }
 
     return _inputs.data() + _input_offset + (size_t)index * _inputs_size;
+}
+
+void Gekko::PlaybackSystem::TrimInputs(Frame first)
+{
+    if (first >= NextInputFrame()) {
+        _inputs.clear();
+        _input_offset = 0;
+        _first_input = first;
+        return;
+    }
+
+    if (first > _first_input) {
+        _input_offset += (size_t)(first - _first_input) * _inputs_size;
+        _first_input = first;
+    }
+
+    if (_input_offset > 0 && _input_offset * 2 >= _inputs.size()) {
+        _inputs.erase(_inputs.begin(), _inputs.begin() + _input_offset);
+        _input_offset = 0;
+    }
 }
 
 void Gekko::PlaybackSystem::Pack(PackedState& packed, const u8* data, u32 length)
@@ -458,13 +508,5 @@ void Gekko::PlaybackSystem::DropOldFrames()
         }
     }
 
-    while (_first_input <= _first_snapshot && NextInputFrame() > _first_input) {
-        _input_offset += _inputs_size;
-        _first_input++;
-    }
-
-    if (_input_offset > 0 && _input_offset * 2 >= _inputs.size()) {
-        _inputs.erase(_inputs.begin(), _inputs.begin() + _input_offset);
-        _input_offset = 0;
-    }
+    TrimInputs(std::min(_first_snapshot, _last_frame) + 1);
 }
