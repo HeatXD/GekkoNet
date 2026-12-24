@@ -45,6 +45,10 @@ namespace GekkoGame {
         uint8_t right : 1;
     };
 
+    struct Timeline {
+        int frame, first, last;
+    };
+
     struct Gamestate {
         struct NoState {
             Point e_prev_pos[MAX_ENTITIES * EPOS_HISTORY];
@@ -71,7 +75,7 @@ namespace GekkoGame {
         } state = {};
 
         void Init(int num_players);
-        void Draw(SDL_Renderer* renderer);
+        void Draw(SDL_Renderer* renderer, const Timeline* timeline = nullptr);
         void Update(Input inputs[MAX_PLAYERS]);
 
         Input PollInput();
